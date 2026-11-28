@@ -5,7 +5,9 @@ any parsing. FastAPI's automatic JSON binding would re-serialise the payload and
 break the HMAC, so the route takes a bare `Request` and reads bytes itself.
 
 With RECURA_SHADOW_DB set, every verified failure is also decided on and written to
-an append-only ledger, and nothing is executed (src/shadow.py). POST /policy/check puts
+an append-only ledger, and nothing is executed (src/shadow.py). With
+RECURA_SHADOW_TICK_SECONDS set too, the server takes each episode's later looks as they
+come due. POST /policy/check puts
 an action some other system wants to take to the same contract, and POST /policy/contacts
 records the contacts it then makes (src/policy/check.py). All of these need
 RECURA_API_KEY; with no key configured they are closed.
@@ -15,11 +17,13 @@ Secrets come from the environment, never from source (rules/common/security.md).
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import json
 import logging
 import os
 import sys
+from contextlib import asynccontextmanager, suppress
 from functools import lru_cache
 from typing import Annotated
 
@@ -49,6 +53,7 @@ from src.shadow import ShadowRecorder, ShadowSummary
 
 WEBHOOK_SECRET_ENV = "RAZORPAY_WEBHOOK_SECRET"
 SHADOW_DB_ENV = "RECURA_SHADOW_DB"
+TICK_ENV = "RECURA_SHADOW_TICK_SECONDS"
 API_KEY_ENV = "RECURA_API_KEY"
 
 
@@ -72,7 +77,39 @@ def _log(msg: str, **fields) -> None:
     log.info(msg, extra={"extra_fields": fields})
 
 
-app = FastAPI(title="Recura", version="0.1.0")
+def _tick_once() -> int:
+    shadow = shadow_recorder()
+    return shadow.tick() if shadow is not None else 0
+
+
+async def _tick_forever(seconds: float) -> None:
+    """Decide shadow follow-ups as they come due, until the server stops."""
+    while True:
+        try:
+            # Opening the recorder touches the database too, so it runs off the event
+            # loop and inside the same guard as the tick.
+            decided = await run_in_threadpool(_tick_once)
+            if decided:
+                _log("shadow_follow_ups", decided=decided)
+        except Exception:
+            # One bad tick must not stop the next: the follow-ups stay scheduled.
+            log.exception("shadow follow-up tick failed")
+        await asyncio.sleep(seconds)
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    seconds = float(os.getenv(TICK_ENV) or 0)
+    task = (asyncio.create_task(_tick_forever(seconds))
+            if seconds > 0 and os.getenv(SHADOW_DB_ENV) else None)
+    yield
+    if task is not None:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+
+
+app = FastAPI(title="Recura", version="0.1.0", lifespan=_lifespan)
 _store = IdempotencyStore()
 _clock = SystemClock()   # the process edge: the one place real time is allowed in
 

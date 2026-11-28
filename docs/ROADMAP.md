@@ -1,7 +1,7 @@
 # Roadmap
 
 What exists, what does not, and what stands between this repository and a live pilot.
-Dated 2026-11-16.
+Dated 2026-11-16, updated 2026-11-28.
 
 ## What is built
 
@@ -13,6 +13,7 @@ Dated 2026-11-16.
 | Benchmark with holdout, A/A, placebo, ablations, sweep, replay | `make eval` and friends | Byte-identical across runs |
 | Bring-your-own-data import and audit report | `make import`, `make audit` | Razorpay and Stripe profiles |
 | Shadow mode with a measured unaided baseline | `make serve SHADOW=1` | Single tenant, SQLite |
+| Shadow episodes that run their course in real time | `ShadowRecorder.tick()`, `make shadow-tick` | Follow-ups scheduled on the loop's spacing, replayable on a virtual clock |
 | Arm assignment on arrival, and an A/A check on live traffic | `src/assignment.py`, `make shadow-report` | Both arms untreated; no live test yet |
 | Contract check for other systems | `POST /policy/check` | Counts contacts from its own record and the caller's, whichever is stricter |
 | Contact record, judged against the contract | `POST /policy/contacts`, `make contact-export` | Single tenant; an allowed check holds the slot in one server process |
@@ -25,8 +26,8 @@ Stated plainly, because each one changes what the benchmark number means.
 
 - **No real-world result.** Every lift figure in the README comes from a simulator.
 - **No real sending.** Messages are simulated; a live Razorpay key is refused by design.
-- **No real-time scheduler.** Episodes advance on a virtual clock driven by the batch
-  runner. Shadow mode decides once, on arrival, and does not schedule follow-ups.
+- **No real-time execution.** Batch episodes advance on a virtual clock. Shadow mode now
+  takes each episode's later looks in real time, but still executes none of them.
 - **Single tenant.** One contract, one cost file, one set of posteriors.
 - **Shadow mode does not learn**, and it joins subscription failures to later charges only
   when both payloads carry the subscription id.
@@ -39,7 +40,6 @@ Stated plainly, because each one changes what the benchmark number means.
 
 | Gap | Build |
 |---|---|
-| Decides once per failure | A durable job queue behind the existing `Clock` interface, so a 21-day episode runs in real time and still replays deterministically |
 | Arms are assigned but both are untreated | Act on the treatment arm only, and read outcomes for both through the join shadow mode already does |
 | No outcome learning | Feed the paid-unaided outcomes shadow mode already joins into the do-nothing posterior |
 | One tenant | `merchant_id` scoping for the contract, costs, templates and posteriors |

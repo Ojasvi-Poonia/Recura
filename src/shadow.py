@@ -30,6 +30,20 @@ neither arm is treated, so the two must recover at the same rate. The summary re
 the difference with a bootstrap interval. If that interval excludes zero the split is
 broken, and it is far better to learn that now than after a pilot has reported lift.
 
+AN EPISODE RUNS ITS COURSE
+Each decision schedules the next look, on the loop's own spacing: thirty hours after a
+refusal or a block, six after an action lands. `tick()` decides whatever has come due,
+through the same preview with the episode so far, and stops scheduling once money has
+arrived on one of the episode's keys, the contract's horizon has passed, or the episode
+has had as many decisions as the loop allows. A follow-up is a ledger entry whose id is
+fixed by the event and its sequence, so two processes ticking at once decide it once.
+Run ONE ticking process, though: the server's own tick or cron, not both. Each process
+holds its own copy of the contacts and budgets earlier decisions booked, so a second one
+decides against a stale copy. A lock in the database comes with the move off SQLite.
+
+    make shadow-tick             decide the follow-ups that are due, once (for cron)
+    RECURA_SHADOW_TICK_SECONDS   or have `make serve` tick by itself
+
 WHAT IT DOES NOT DO
 It does not learn: a decision that was never executed has no outcome to learn from. And
 the recovery it reports is right-censored - an episode opened an hour ago has not had its
@@ -42,21 +56,30 @@ import argparse
 import threading
 import uuid
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 
 import numpy as np
-from sqlalchemy import Column, MetaData, String, Table, func, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import Column, Integer, MetaData, String, Table, and_, func, select
+from sqlalchemy.exc import IntegrityError, OperationalError
 
-from src.agent import Agent, is_blocked
+from src.agent import MAX_DECISIONS, RETRY_ACTIONS, Agent, is_blocked
 from src.assignment import DEFAULT_SALT, HOLDOUT, HOLDOUT_FRACTION, TREATMENT, assign_arm
 from src.clock import Clock, SystemClock
 from src.ingest.audit_report import BLOCKED_LABEL, Bucket, buckets
 from src.ingest.webhook import SUCCESS_EVENTS
 from src.ledger.store import Ledger, ledger_entries, make_append_only, make_entry
 from src.market import get_market
-from src.models import ActionResult, Decision, PolicyVerdict, Recoverability, RiskEvent
+from src.models import (
+    ActionResult,
+    ActionType,
+    Decision,
+    PolicyVerdict,
+    Recoverability,
+    RiskEvent,
+)
+from src.policy.engine import load_policy
 
 SHADOW_ARM = "shadow"
 DEFAULT_DB_URL = "sqlite:///recura_shadow.db"
@@ -88,6 +111,15 @@ assignments = Table(
     Column("event_id", String(64), primary_key=True),
     Column("customer_id", String(128), nullable=False),
     Column("arm", String(16), nullable=False),
+)
+
+# The next look at an episode. Done once the ledger holds an entry at that sequence;
+# never updated or deleted. `due_at` is UTC ISO with microseconds, so it sorts as text.
+follow_ups = Table(
+    "shadow_follow_ups", metadata,
+    Column("event_id", String(64), primary_key=True),
+    Column("sequence", Integer, primary_key=True),
+    Column("due_at", String(40), nullable=False),
 )
 
 receipts = Table(
@@ -134,6 +166,8 @@ class ShadowSummary:
     merchant_bugs: tuple[Bucket, ...]
     stop_reasons: tuple[tuple[str, int], ...]
     executed: int = 0          # always 0; reported so the claim is checkable
+    follow_ups_decided: int = 0   # later looks at an episode, after the first decision
+    follow_ups_scheduled: int = 0  # looks still to come on episodes that are still open
     arms: tuple[ArmBaseline, ...] = ()
     aa_check: AACheck | None = None   # None until both arms have enough customers
 
@@ -156,6 +190,29 @@ class ShadowRecorder:
         for table in metadata.tables:
             make_append_only(self.ledger.engine, table)
         self._replay_bookings()
+        self._schedule_unscheduled()
+
+    def _schedule_unscheduled(self) -> None:
+        """Give an open episode its next look if it has none.
+
+        Episodes decided before follow-ups existed have no schedule row, and without
+        this they would never be looked at again.
+        """
+        with self.ledger.engine.begin() as conn:
+            rows = conn.execute(
+                select(ledger_entries).where(ledger_entries.c.arm == SHADOW_ARM)
+                .order_by(ledger_entries.c.event_id, ledger_entries.c.sequence_number)
+            ).mappings().all()
+            episodes: dict[str, list] = {}
+            for row in rows:
+                episodes.setdefault(row["event_id"], []).append(row)
+            for entries in episodes.values():
+                last = entries[-1]
+                self._schedule(conn, _opening(entries), len(entries),
+                               self.agent.next_look(
+                                   Decision.model_validate_json(last["decision"]),
+                                   PolicyVerdict.model_validate_json(last["policy_verdict"]),
+                                   datetime.fromisoformat(last["clock_time"])))
 
     def _replay_bookings(self) -> None:
         """Rebuild the contacts and budgets earlier decisions booked, after a restart.
@@ -203,39 +260,148 @@ class ShadowRecorder:
         """
         now = self.clock.now()
         with self._lock:
-            decision, verdict = self.agent.preview(event, now)
             try:
                 with self.ledger.engine.begin() as conn:
                     if receipt_id:
                         conn.execute(receipts.insert().values(
                             receipt_id=receipt_id, received_at=now.isoformat()))
-                    sequence = conn.execute(
-                        select(func.count()).select_from(ledger_entries)
-                        .where(ledger_entries.c.event_id == event.event_id)).scalar_one()
-                    self.ledger.append(make_entry(
-                        entry_id=uuid.uuid5(uuid.NAMESPACE_OID,
-                                            f"{SHADOW_ARM}:{event.event_id}:{sequence}").hex,
-                        event_id=event.event_id, arm=SHADOW_ARM, sequence_number=sequence,
-                        observed_state=event, decision=decision, policy_verdict=verdict,
-                        action_result=ActionResult(executed=False, action=decision.action),
-                        clock_time=now,
-                    ), conn)
+                    entries = _entries(conn, event.event_id)
+                    # Keys and arm in the same transaction as the decision: an episode
+                    # that can be ticked must also be joinable to the payment ending it.
+                    _insert_missing(conn, episode_keys, [
+                        {"correlation_key": key, "event_id": event.event_id}
+                        for key in dict.fromkeys((event.event_id, *keys))])
+                    # Stored now, before any outcome can be known. A second decision for
+                    # the same failure keeps the first assignment.
+                    _insert_missing(conn, assignments, [{
+                        "event_id": event.event_id, "customer_id": event.customer_id,
+                        "arm": assign_arm(event.customer_id, self.holdout_fraction,
+                                          self.assignment_salt)}])
+                    if len(entries) >= MAX_DECISIONS:
+                        # The episode has had every decision the loop allows; a further
+                        # failure on it is recorded as seen, not decided again.
+                        last = entries[-1]
+                        return (Decision.model_validate_json(last["decision"]),
+                                PolicyVerdict.model_validate_json(last["policy_verdict"]))
+                    started = _opening(entries).observed_at if entries else event.observed_at
+                    decision, verdict = self._decide(event, entries, started, now)
+                    self._write(conn, event, len(entries), decision, verdict, now)
             except IntegrityError:
                 if receipt_id and self.is_duplicate(receipt_id):
                     return None
                 raise
             # Booked only once the decision is on disk, so the two cannot disagree.
             self.agent.book(event, decision, verdict, now)
-        self._insert_new(episode_keys, [
-            {"correlation_key": key, "event_id": event.event_id}
-            for key in dict.fromkeys((event.event_id, *keys))])
-        # Stored now, before any outcome can be known. A second decision for the same
-        # failure keeps the first assignment.
-        self._insert_new(assignments, [{
-            "event_id": event.event_id, "customer_id": event.customer_id,
-            "arm": assign_arm(event.customer_id, self.holdout_fraction,
-                              self.assignment_salt)}])
         return decision, verdict
+
+    def tick(self) -> int:
+        """Decide every follow-up that has come due. Returns how many were decided."""
+        now = self.clock.now()
+        with self.ledger.engine.begin() as conn:
+            due = conn.execute(_undecided().where(follow_ups.c.due_at <= _utc(now))
+                               .order_by(follow_ups.c.due_at, follow_ups.c.event_id,
+                                         follow_ups.c.sequence)).all()
+        decided = 0
+        for event_id, sequence in due:
+            with self._lock:
+                decided += self._follow_up(event_id, sequence, now)
+        return decided
+
+    def pending(self) -> int:
+        """Follow-ups not yet decided on episodes that are still open."""
+        now = self.clock.now()
+        with self.ledger.engine.begin() as conn:
+            rows = conn.execute(_undecided()).all()
+            made = dict(conn.execute(
+                select(ledger_entries.c.event_id, func.count())
+                .where(ledger_entries.c.arm == SHADOW_ARM)
+                .group_by(ledger_entries.c.event_id)).all())
+            opening = dict(conn.execute(
+                select(ledger_entries.c.event_id, ledger_entries.c.observed_state)
+                .where(ledger_entries.c.arm == SHADOW_ARM,
+                       ledger_entries.c.sequence_number == 0)).all())
+            ended = _stop_times(conn)
+        count = 0
+        for event_id, sequence in rows:
+            if made.get(event_id) != sequence or event_id not in opening:
+                continue
+            event = RiskEvent.model_validate_json(opening[event_id])
+            if not self._closed(event, sequence, now, ended.get(event_id, ())):
+                count += 1
+        return count
+
+    def _follow_up(self, event_id: str, sequence: int, now: datetime) -> bool:
+        """Decide one due follow-up, unless it is done or its episode has ended.
+
+        The stop check, the decision and the write share one transaction, so a payment
+        committed while the follow-up is being decided either closes it or lands after.
+        """
+        try:
+            with self.ledger.engine.begin() as conn:
+                entries = _entries(conn, event_id)
+                if len(entries) != sequence:
+                    return False   # already decided, here or by another process
+                event = _opening(entries)
+                ended = _stop_times(conn, event_id).get(event_id, ())
+                if self._closed(event, sequence, now, ended):
+                    return False
+                decision, verdict = self._decide(event, entries, event.observed_at, now)
+                self._write(conn, event, sequence, decision, verdict, now)
+        except (IntegrityError, OperationalError):
+            return False   # another process decided it, or holds the lock; next tick
+        self.agent.book(event, decision, verdict, now)
+        return True
+
+    def _decide(self, event: RiskEvent, entries: list[dict], started: datetime,
+                now: datetime) -> tuple[Decision, PolicyVerdict]:
+        """The next decision, given the episode so far, as the loop would make it."""
+        so_far = [(Decision.model_validate_json(e["decision"]),
+                   PolicyVerdict.model_validate_json(e["policy_verdict"])) for e in entries]
+        notices = [Agent._scheduled_at(d, v, datetime.fromisoformat(e["clock_time"]))
+                   for (d, v), e in zip(so_far, entries, strict=True)
+                   if v.allowed and d.action is ActionType.NUDGE]
+        return self.agent.preview(
+            event, now, started=started,
+            attempts=sum(1 for d, v in so_far if v.allowed and d.action in RETRY_ACTIONS),
+            refused=frozenset(d.action for d, v in so_far if is_blocked(d, v)),
+            seq=len(entries),
+            pre_debit_notice_at=max(notices) if event.source_type == "mandate" and notices
+            else None)
+
+    def _write(self, conn, event: RiskEvent, sequence: int, decision: Decision,
+               verdict: PolicyVerdict, now: datetime) -> None:
+        """One decision into the ledger, and its next look, in the caller's transaction."""
+        self.ledger.append(make_entry(
+            entry_id=uuid.uuid5(uuid.NAMESPACE_OID,
+                                f"{SHADOW_ARM}:{event.event_id}:{sequence}").hex,
+            event_id=event.event_id, arm=SHADOW_ARM, sequence_number=sequence,
+            observed_state=event, decision=decision, policy_verdict=verdict,
+            action_result=ActionResult(executed=False, action=decision.action),
+            clock_time=now,
+        ), conn)
+        self._schedule(conn, event, sequence + 1, self.agent.next_look(decision, verdict, now))
+
+    def _schedule(self, conn, event: RiskEvent, sequence: int, due: datetime) -> None:
+        """Schedule the look at `sequence`, unless there is none to take or it exists."""
+        # A look past the horizon is never taken: the loop's next pass closes the episode.
+        if sequence >= MAX_DECISIONS or self._past_horizon(event, due):
+            return
+        _insert_missing(conn, follow_ups, [{
+            "event_id": event.event_id, "sequence": sequence, "due_at": _utc(due)}])
+
+    def _past_horizon(self, event: RiskEvent, when: datetime) -> bool:
+        # Whole days, as the contract's own episode.max_days rule counts them, so shadow
+        # mode stops looking exactly when the loop would.
+        policy = self.agent.policy if self.agent.policy is not None else load_policy()
+        return (when - event.observed_at).days > policy["episode"]["max_days"]
+
+    def _closed(self, event: RiskEvent, sequence: int, now: datetime,
+                stopped_at: Iterable[datetime]) -> bool:
+        """Has this episode ended: decisions used up, horizon passed, or a stop on one
+        of its keys between the failure and now? A stop stamped in the future (a skewed
+        clock upstream) does not end an episode before it happens."""
+        return (sequence >= MAX_DECISIONS or self._past_horizon(event, now)
+                or any(event.observed_at <= at <= now for at in stopped_at))
 
     def stop(self, keys: tuple[str, ...], reason: str,
              occurred_at: datetime | None = None) -> None:
@@ -290,6 +456,7 @@ class ShadowRecorder:
 
         # One episode per event id; a later entry for the same id is the newer decision.
         latest = {row["event_id"]: row for row in entries}
+        follow_ups_decided = sum(1 for row in entries if row["sequence_number"] > 0)
         episodes = [_Episode.from_row(row) for row in latest.values()]
         outcomes = _outcomes(episodes, key_rows, stop_rows)
 
@@ -311,11 +478,62 @@ class ShadowRecorder:
                                   for e in episodes if e.merchant_bug),
             stop_reasons=tuple(sorted(Counter(outcomes.values()).items())),
             executed=sum(1 for e in episodes if e.executed),
+            follow_ups_decided=follow_ups_decided,
+            follow_ups_scheduled=self.pending(),
             arms=tuple(ArmBaseline(arm, len(rows), sum(n for _, n in rows),
                                    sum(p for p, _ in rows))
                        for arm, rows in per_customer.items()),
             aa_check=_aa_check(per_customer),
         )
+
+
+def _utc(when: datetime) -> str:
+    return when.astimezone(UTC).isoformat(timespec="microseconds")
+
+
+def _entries(conn, event_id: str) -> list[dict]:
+    """One episode's shadow decisions, in order."""
+    return [dict(r) for r in conn.execute(
+        select(ledger_entries).where(ledger_entries.c.event_id == event_id,
+                                     ledger_entries.c.arm == SHADOW_ARM)
+        .order_by(ledger_entries.c.sequence_number)).mappings()]
+
+
+def _undecided():
+    """Follow-ups with no shadow decision at their sequence yet."""
+    decided = ledger_entries.alias("decided")
+    return (select(follow_ups.c.event_id, follow_ups.c.sequence)
+            .select_from(follow_ups.outerjoin(decided, and_(
+                decided.c.event_id == follow_ups.c.event_id,
+                decided.c.sequence_number == follow_ups.c.sequence,
+                decided.c.arm == SHADOW_ARM)))
+            .where(decided.c.entry_id.is_(None)))
+
+
+def _insert_missing(conn, table: Table, rows: list[dict]) -> None:
+    """Insert the rows not already there, in the caller's transaction."""
+    key_columns = [c.name for c in table.primary_key.columns]
+    for row in rows:
+        if conn.execute(select(table).where(
+                *(table.c[name] == row[name] for name in key_columns))).first() is None:
+            conn.execute(table.insert().values(**row))
+
+
+def _stop_times(conn, event_id: str | None = None) -> dict[str, list[datetime]]:
+    """event_id -> when each stop on one of its correlation keys happened."""
+    query = select(episode_keys.c.event_id, stops.c.occurred_at).join(
+        stops, stops.c.correlation_key == episode_keys.c.correlation_key)
+    if event_id is not None:
+        query = query.where(episode_keys.c.event_id == event_id)
+    times: dict[str, list[datetime]] = {}
+    for event, at in conn.execute(query):
+        times.setdefault(event, []).append(datetime.fromisoformat(at))
+    return times
+
+
+def _opening(entries: list[dict]) -> RiskEvent:
+    """The failure an episode opened on, as its first ledger entry recorded it."""
+    return RiskEvent.model_validate_json(entries[0]["observed_state"])
 
 
 @dataclass(frozen=True)
@@ -450,6 +668,8 @@ def render_text(summary: ShadowSummary) -> str:
         f"  failures seen            {summary.episodes:,}",
         f"  at risk                  {market.money(summary.at_risk_minor)}",
         f"  actions executed         {summary.executed:,}",
+        (f"  later looks decided      {summary.follow_ups_decided:,}   "
+         f"({summary.follow_ups_scheduled:,} still scheduled)"),
         "",
         "  WHAT CAME BACK WITH NOTHING SENT  (your existing process, not Recura)",
         (f"    paid                   {summary.paid_unaided:,}   "
@@ -481,8 +701,14 @@ def render_text(summary: ShadowSummary) -> str:
 def main() -> None:
     ap = argparse.ArgumentParser(description="Summarise a shadow-mode ledger")
     ap.add_argument("--db", default=DEFAULT_DB_URL, help="SQLAlchemy URL of the shadow ledger")
+    ap.add_argument("--tick", action="store_true",
+                    help="decide the follow-ups that are due, once, and exit")
     args = ap.parse_args()
-    print(render_text(ShadowRecorder(Ledger(url=args.db)).summary()))
+    recorder = ShadowRecorder(Ledger(url=args.db))
+    if args.tick:
+        print(f"decided {recorder.tick()} follow-ups; {recorder.pending()} still scheduled")
+        return
+    print(render_text(recorder.summary()))
 
 
 if __name__ == "__main__":

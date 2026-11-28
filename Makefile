@@ -34,7 +34,10 @@ fixtures-plan: seed  ## how many model calls the fixture set still needs
 SHADOW_DB ?= sqlite:///recura_shadow.db
 
 serve:  ## run the webhook receiver on :8000; SHADOW=1 also decides and logs, sending nothing
-	$(if $(SHADOW),RECURA_SHADOW_DB=$(SHADOW_DB) )$(VENV)/python -m uvicorn src.api.main:app --host 127.0.0.1 --port $(PORT)
+	$(if $(SHADOW),RECURA_SHADOW_DB=$(SHADOW_DB) RECURA_SHADOW_TICK_SECONDS=60 )$(VENV)/python -m uvicorn src.api.main:app --host 127.0.0.1 --port $(PORT)
+
+shadow-tick:  ## decide due shadow follow-ups once (cron), only when the server is not ticking itself
+	$(VENV)/python -m src.shadow --db $(SHADOW_DB) --tick
 
 shadow-report:  ## what shadow mode saw, would have done, and what came back unaided
 	$(VENV)/python -m src.shadow --db $(SHADOW_DB)
