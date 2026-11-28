@@ -56,6 +56,11 @@ from src.policy.engine import EpisodeState, evaluate, load_policy
 from src.taxonomy.mapping import classify
 
 MAX_DECISIONS = 5           # section 1: "typically 1-5 decisions"
+# When the loop looks again. After a refusal or a block nothing happened, so the next
+# look is a day and a bit later, at a different hour; after an action, six hours after
+# it lands. Shadow mode schedules its real-time follow-ups from the same two numbers.
+LOOK_AGAIN_AFTER_NOTHING = timedelta(hours=30)
+LOOK_AGAIN_AFTER_ACTION = timedelta(hours=6)
 
 # How much of the model's stated distribution to believe, versus the taxonomy's prior.
 #
@@ -356,8 +361,15 @@ class Agent:
             verdict = evaluate(decision, state, now, self.policy)
         return decision, dx, verdict
 
-    def preview(self, event: RiskEvent, now: datetime) -> tuple[Decision, PolicyVerdict]:
-        """The first decision for an event, and the contract's verdict on it.
+    def preview(self, event: RiskEvent, now: datetime, *, started: datetime | None = None,
+                attempts: int = 0, refused: frozenset = frozenset(), seq: int = 0,
+                pre_debit_notice_at: datetime | None = None,
+                ) -> tuple[Decision, PolicyVerdict]:
+        """A decision for an event, and the contract's verdict on it.
+
+        With no keywords, the first decision. Shadow mode's follow-ups pass the episode
+        so far - when it started, the retries made, the actions the contract refused -
+        so a later look is decided as the loop would decide its later steps.
 
         Executes nothing, learns nothing and writes nothing. This is what the audit
         report and shadow mode show a merchant, so it goes through the same decide and
@@ -371,10 +383,12 @@ class Agent:
             "customer_history": history.model_copy(update={"contacts_last_7d": seen})
         })
         budget = self._merchant_days.get((event.merchant_id, now.date()), MerchantDay())
-        decision, dx = self._decide(observed, now, 0)
+        decision, dx = self._decide(observed, now, attempts, refused, seq)
         state = EpisodeState(
-            event_id=event.event_id, episode_started_at=event.observed_at,
+            event_id=event.event_id, episode_started_at=started or event.observed_at,
+            attempts_made=attempts, attempts_this_mandate_cycle=attempts,
             contacts_last_7d=seen,
+            pre_debit_notice_sent_at=pre_debit_notice_at,
             last_contact_at=self._last_contact_at(event.customer_id),
             consented_channels=history.consented_channels,
             opted_out=history.opted_out,
@@ -384,8 +398,15 @@ class Agent:
             action_cost_paise=self._cost_of(decision, seen),
         )
         decision, _, verdict = self._govern(decision, dx, observed, state, now,
-                                            0, frozenset(), 0)
+                                            attempts, refused, seq)
         return decision, verdict
+
+    def next_look(self, decision: Decision, verdict: PolicyVerdict,
+                  now: datetime) -> datetime:
+        """When the loop would look at this episode again after this decision."""
+        if decision.action is ActionType.NO_ACTION or not verdict.allowed:
+            return now + LOOK_AGAIN_AFTER_NOTHING
+        return max(self._scheduled_at(decision, verdict, now), now) + LOOK_AGAIN_AFTER_ACTION
 
     def book(self, event: RiskEvent, decision: Decision, verdict: PolicyVerdict,
              now: datetime) -> None:
@@ -438,7 +459,7 @@ class Agent:
                                          recovered_paise=margin_amount,
                                          decisions=seq + 1,
                                          stop_reason="recovered_unprompted")
-                when = when + timedelta(hours=30)
+                when = when + LOOK_AGAIN_AFTER_NOTHING
                 if (when - started).days > 21:
                     break
             return EpisodeResult(event.event_id, arm, decisions=seq + 1,
@@ -580,7 +601,7 @@ class Agent:
                 # `refused_negative_ev` episodes did exactly that, carrying a label that
                 # said they had done nothing. Only record it as terminal if the episode
                 # actually stops here.
-                now = now + timedelta(hours=30)
+                now = now + LOOK_AGAIN_AFTER_NOTHING
                 if seq == MAX_DECISIONS - 1:
                     stop_reason = "refused_negative_ev"
                 continue
@@ -608,7 +629,7 @@ class Agent:
                     paid = paid_unprompted = True
                     continue
                 # A block is evidence, not a crash. Try again after a cooling-off.
-                now = now + timedelta(hours=30)
+                now = now + LOOK_AGAIN_AFTER_NOTHING
                 continue
 
             # ---- step 5 (act) ----------------------------------------------
@@ -638,7 +659,7 @@ class Agent:
                     if got_it:
                         paid = paid_unprompted = True
                         continue
-                    now = now + timedelta(hours=30)
+                    now = now + LOOK_AGAIN_AFTER_NOTHING
                     continue
                 self.executor.send_nudge(
                     event.event_id, Channel(decision.params.get("channel", "sms")),
@@ -706,7 +727,7 @@ class Agent:
                 opted_out = True
                 continue
 
-            now = max(scheduled, now) + timedelta(hours=6)
+            now = max(scheduled, now) + LOOK_AGAIN_AFTER_ACTION
 
         return EpisodeResult(
             event.event_id, arm, recovered, cost, decisions_made, taken, blocked, refused,

@@ -98,6 +98,11 @@ payment that arrives afterwards arrived under your existing process, so the repo
 **paid unaided** line is your real baseline: the number any recovery claim has to beat,
 measured before a single customer is treated.
 
+An episode is not one decision. Each decision schedules the next look, on the same
+spacing as the batch loop, and `make serve SHADOW=1` takes them as they come due (or run
+`make shadow-tick` from cron). An episode stops being looked at once money arrives on
+its order, invoice or subscription, after the contract's 21 days, or after five decisions.
+
 Shadow mode also runs an **A/A test on your traffic**. Each failure is assigned, on
 arrival, the arm a live test would put its customer in — a pure function of the customer
 id, stored in a table the database refuses to update. Neither arm is treated, so the two
