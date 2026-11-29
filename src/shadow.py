@@ -59,9 +59,23 @@ from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 import numpy as np
-from sqlalchemy import Column, Integer, MetaData, String, Table, and_, func, select
+from sqlalchemy import (
+    Column,
+    Integer,
+    MetaData,
+    String,
+    Table,
+    and_,
+    create_engine,
+    func,
+    inspect,
+    select,
+)
+from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError, OperationalError
 
 from src.agent import MAX_DECISIONS, RETRY_ACTIONS, Agent, is_blocked
@@ -74,6 +88,7 @@ from src.market import get_market
 from src.models import (
     ActionResult,
     ActionType,
+    BlockedRule,
     Decision,
     PolicyVerdict,
     Recoverability,
@@ -170,6 +185,66 @@ class ShadowSummary:
     follow_ups_scheduled: int = 0  # looks still to come on episodes that are still open
     arms: tuple[ArmBaseline, ...] = ()
     aa_check: AACheck | None = None   # None until both arms have enough customers
+
+
+@dataclass(frozen=True)
+class ShadowCandidate:
+    action: ActionType
+    expected_value_minor: int
+
+
+@dataclass(frozen=True)
+class ShadowDecision:
+    sequence: int
+    decided_at: datetime
+    action: ActionType
+    allowed: bool
+    rules_blocked: tuple[BlockedRule, ...]
+    rationale: str
+    expected_value_minor: int
+    considered: tuple[ShadowCandidate, ...]
+    executed: bool
+
+    @classmethod
+    def from_row(cls, row: dict) -> ShadowDecision:
+        decision = Decision.model_validate_json(row["decision"])
+        verdict = PolicyVerdict.model_validate_json(row["policy_verdict"])
+        result = ActionResult.model_validate_json(row["action_result"])
+        return cls(
+            sequence=row["sequence_number"],
+            decided_at=datetime.fromisoformat(row["clock_time"]),
+            action=decision.action,
+            allowed=verdict.allowed,
+            rules_blocked=verdict.rules_blocked,
+            rationale=decision.rationale,
+            expected_value_minor=decision.expected_value_paise,
+            considered=tuple(ShadowCandidate(c.action, c.expected_value_paise)
+                             for c in decision.considered),
+            executed=result.executed,
+        )
+
+
+@dataclass(frozen=True)
+class ShadowOutcome:
+    reason: str
+    occurred_at: datetime
+
+
+@dataclass(frozen=True)
+class ShadowEpisode:
+    """One opening failure and its history. Amounts are minor units of `currency`."""
+
+    event_id: str
+    customer_id: str
+    amount_minor: int
+    currency: str
+    reason: str | None
+    method: str | None
+    opened_at: datetime
+    arm: str | None
+    decisions: tuple[ShadowDecision, ...]
+    outcome: ShadowOutcome | None
+    next_look_at: datetime | None
 
 
 @dataclass
@@ -384,24 +459,14 @@ class ShadowRecorder:
     def _schedule(self, conn, event: RiskEvent, sequence: int, due: datetime) -> None:
         """Schedule the look at `sequence`, unless there is none to take or it exists."""
         # A look past the horizon is never taken: the loop's next pass closes the episode.
-        if sequence >= MAX_DECISIONS or self._past_horizon(event, due):
+        if sequence >= MAX_DECISIONS or _past_horizon(event, due, self.agent.policy):
             return
         _insert_missing(conn, follow_ups, [{
             "event_id": event.event_id, "sequence": sequence, "due_at": _utc(due)}])
 
-    def _past_horizon(self, event: RiskEvent, when: datetime) -> bool:
-        # Whole days, as the contract's own episode.max_days rule counts them, so shadow
-        # mode stops looking exactly when the loop would.
-        policy = self.agent.policy if self.agent.policy is not None else load_policy()
-        return (when - event.observed_at).days > policy["episode"]["max_days"]
-
     def _closed(self, event: RiskEvent, sequence: int, now: datetime,
                 stopped_at: Iterable[datetime]) -> bool:
-        """Has this episode ended: decisions used up, horizon passed, or a stop on one
-        of its keys between the failure and now? A stop stamped in the future (a skewed
-        clock upstream) does not end an episode before it happens."""
-        return (sequence >= MAX_DECISIONS or self._past_horizon(event, now)
-                or any(event.observed_at <= at <= now for at in stopped_at))
+        return _closed(event, sequence, now, stopped_at, self.agent.policy)
 
     def stop(self, keys: tuple[str, ...], reason: str,
              occurred_at: datetime | None = None) -> None:
@@ -443,22 +508,24 @@ class ShadowRecorder:
 
     # -- reading it back ----------------------------------------------------------
 
+    def episode(self, event_id: str) -> ShadowEpisode | None:
+        return read_episode(self.ledger.engine, event_id, self.clock, self.agent.policy)
+
     def summary(self) -> ShadowSummary:
         with self.ledger.engine.begin() as conn:
             entries = conn.execute(
                 select(ledger_entries).where(ledger_entries.c.arm == SHADOW_ARM)
                 .order_by(ledger_entries.c.event_id, ledger_entries.c.sequence_number)
             ).mappings().all()
-            key_rows = conn.execute(select(episode_keys)).all()
-            stop_rows = conn.execute(select(stops)).all()
             assigned = {event_id: (customer_id, arm) for event_id, customer_id, arm
                         in conn.execute(select(assignments)).all()}
-
-        # One episode per event id; a later entry for the same id is the newer decision.
-        latest = {row["event_id"]: row for row in entries}
+            # One episode per event id; the latest decision is used for the summary.
+            latest = {row["event_id"]: row for row in entries}
+            episodes = [_Episode.from_row(row) for row in latest.values()]
+            opened = {e.event_id: e.opened_at for e in episodes}
+            outcomes = {event_id: stop.reason for event_id, stop
+                        in _outcomes(opened, conn.execute(_stop_query())).items()}
         follow_ups_decided = sum(1 for row in entries if row["sequence_number"] > 0)
-        episodes = [_Episode.from_row(row) for row in latest.values()]
-        outcomes = _outcomes(episodes, key_rows, stop_rows)
 
         paid = [e for e in episodes if outcomes.get(e.event_id) in MONEY_ARRIVED]
         ended_unpaid = [e for e in episodes
@@ -485,6 +552,77 @@ class ShadowRecorder:
                        for arm, rows in per_customer.items()),
             aa_check=_aa_check(per_customer),
         )
+
+
+def read_episode(engine: Engine, event_id: str, clock: Clock,
+                 policy: dict | None = None) -> ShadowEpisode | None:
+    """Read an episode without initializing a recorder or backfilling its schedule."""
+    database = engine.url.database
+    if engine.dialect.name == "sqlite" and database:
+        if engine.url.query.get("uri") == "true" and database.startswith("file:"):
+            database = unquote(urlsplit(database).path)
+        if (database != ":memory:" and engine.url.query.get("mode") != "memory"
+                and not Path(database).exists()):
+            return None   # opening a missing SQLite file would create it
+
+    now = clock.now()
+    with engine.connect() as conn:
+        # sqlite3's default transaction mode does not start a snapshot for SELECTs.
+        if (conn.dialect.name == "sqlite"
+                and not conn.connection.driver_connection.in_transaction):
+            conn.exec_driver_sql("BEGIN")
+        tables = set(inspect(conn).get_table_names())
+        if ledger_entries.name not in tables or not (entries := _entries(conn, event_id)):
+            return None
+        event = _opening(entries)
+        arm = None
+        if assignments.name in tables:
+            arm = conn.execute(select(assignments.c.arm).where(
+                assignments.c.event_id == event_id)).scalar_one_or_none()
+        outcome = None
+        if {episode_keys.name, stops.name} <= tables:
+            outcome = _outcomes({event_id: event.observed_at},
+                                conn.execute(_stop_query(event_id))).get(event_id)
+            if outcome and outcome.occurred_at > now:
+                outcome = None   # not yet happened, as far as this clock knows; _closed agrees
+        next_look_at = None
+        if follow_ups.name in tables:
+            due = conn.execute(_undecided().with_only_columns(follow_ups.c.due_at)
+                               .where(follow_ups.c.event_id == event_id,
+                                      follow_ups.c.sequence == len(entries))).scalar_one_or_none()
+            stopped_at = (outcome.occurred_at,) if outcome else ()
+            if due is not None and not _closed(event, len(entries), now, stopped_at, policy):
+                next_look_at = datetime.fromisoformat(due).astimezone(event.observed_at.tzinfo)
+
+    return ShadowEpisode(
+        event_id=event_id,
+        customer_id=event.customer_id,
+        amount_minor=event.amount_paise,
+        currency=event.currency,
+        reason=event.razorpay_error.reason if event.razorpay_error else None,
+        method=event.method,
+        opened_at=event.observed_at,
+        arm=arm,
+        decisions=tuple(ShadowDecision.from_row(row) for row in entries),
+        outcome=outcome,
+        next_look_at=next_look_at,
+    )
+
+
+def _past_horizon(event: RiskEvent, when: datetime, policy: dict | None) -> bool:
+    # Whole days, as the contract's own episode.max_days rule counts them, so shadow
+    # mode stops looking exactly when the loop would.
+    policy = policy if policy is not None else load_policy()
+    return (when - event.observed_at).days > policy["episode"]["max_days"]
+
+
+def _closed(event: RiskEvent, sequence: int, now: datetime, stopped_at: Iterable[datetime],
+            policy: dict | None) -> bool:
+    """Has this episode ended: decisions used up, horizon passed, or a stop on one
+    of its keys between the failure and now? A stop stamped in the future (a skewed
+    clock upstream) does not end an episode before it happens."""
+    return (sequence >= MAX_DECISIONS or _past_horizon(event, now, policy)
+            or any(event.observed_at <= at <= now for at in stopped_at))
 
 
 def _utc(when: datetime) -> str:
@@ -519,14 +657,18 @@ def _insert_missing(conn, table: Table, rows: list[dict]) -> None:
             conn.execute(table.insert().values(**row))
 
 
-def _stop_times(conn, event_id: str | None = None) -> dict[str, list[datetime]]:
-    """event_id -> when each stop on one of its correlation keys happened."""
-    query = select(episode_keys.c.event_id, stops.c.occurred_at).join(
+def _stop_query(event_id: str | None = None):
+    query = select(episode_keys.c.event_id, stops.c.stop_reason, stops.c.occurred_at).join(
         stops, stops.c.correlation_key == episode_keys.c.correlation_key)
     if event_id is not None:
         query = query.where(episode_keys.c.event_id == event_id)
+    return query
+
+
+def _stop_times(conn, event_id: str | None = None) -> dict[str, list[datetime]]:
+    """event_id -> when each stop on one of its correlation keys happened."""
     times: dict[str, list[datetime]] = {}
-    for event, at in conn.execute(query):
+    for event, _, at in conn.execute(_stop_query(event_id)):
         times.setdefault(event, []).append(datetime.fromisoformat(at))
     return times
 
@@ -568,28 +710,21 @@ class _Episode:
         )
 
 
-def _outcomes(episodes: list[_Episode], key_rows, stop_rows) -> dict[str, str]:
+def _outcomes(opened: dict[str, datetime], stop_rows) -> dict[str, ShadowOutcome]:
     """event_id -> how its episode ended, for the episodes that have ended.
 
     The earliest qualifying stop wins. Money arriving and a later cancellation is a
     recovered episode; a cancellation and then money is not.
     """
-    stops_by_key: dict[str, list[tuple[datetime, str]]] = {}
-    for key, reason, at in stop_rows:
-        stops_by_key.setdefault(key, []).append((datetime.fromisoformat(at), reason))
-    keys_by_event: dict[str, list[str]] = {}
-    for key, event_id in key_rows:
-        keys_by_event.setdefault(event_id, []).append(key)
-
-    outcomes: dict[str, str] = {}
-    for episode in episodes:
-        after = [(at, reason)
-                 for key in keys_by_event.get(episode.event_id, ())
-                 for at, reason in stops_by_key.get(key, ())
-                 if at >= episode.opened_at]
-        if after:
-            outcomes[episode.event_id] = min(after)[1]
-    return outcomes
+    earliest: dict[str, tuple[datetime, str]] = {}
+    for event_id, reason, at in stop_rows:
+        if event_id not in opened:
+            continue
+        stop = datetime.fromisoformat(at), reason
+        if (stop[0] >= opened[event_id]
+                and (event_id not in earliest or stop < earliest[event_id])):
+            earliest[event_id] = stop
+    return {event_id: ShadowOutcome(reason, at) for event_id, (at, reason) in earliest.items()}
 
 
 def _per_customer(episodes: list[_Episode], paid_ids: set[str],
@@ -698,12 +833,51 @@ def render_text(summary: ShadowSummary) -> str:
     return "\n".join(lines)
 
 
+def render_episode(episode: ShadowEpisode) -> str:
+    rule = "─" * 74
+    lines = [
+        "", rule, f"  RECURA — shadow episode {episode.event_id}", rule,
+        f"  opened at        {episode.opened_at.isoformat()}",
+        f"  customer         {episode.customer_id}",
+        f"  at risk          {episode.amount_minor:,} {episode.currency} minor units",
+        f"  failure reason   {episode.reason or 'unspecified'}",
+        f"  payment method   {episode.method or 'unspecified'}",
+        f"  assigned arm     {episode.arm or 'unassigned'}",
+        "", f"  DECISIONS  (EV in {episode.currency} minor units)",
+    ]
+    for decision in episode.decisions:
+        verdict = "allowed" if decision.allowed else "blocked"
+        executed = str(decision.executed).lower()
+        lines += [
+            (f"    {decision.sequence}  {decision.decided_at.isoformat()}  "
+             f"{decision.action.value}  {verdict}  executed {executed}"),
+            f"       EV {decision.expected_value_minor:,}   {decision.rationale}",
+        ]
+        lines += [f"       {block.rule_id}  {block.reason}" for block in decision.rules_blocked]
+        lines.append("       considered")
+        lines += [f"         {c.action.value:<20} {c.expected_value_minor:>10,}"
+                  for c in decision.considered]
+    outcome = episode.outcome
+    stop = f"{outcome.reason} at {outcome.occurred_at.isoformat()}" if outcome else "none"
+    next_look = episode.next_look_at.isoformat() if episode.next_look_at else "none scheduled"
+    lines += ["", f"  outcome          {stop}", f"  next look        {next_look}", rule, ""]
+    return "\n".join(lines)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Summarise a shadow-mode ledger")
     ap.add_argument("--db", default=DEFAULT_DB_URL, help="SQLAlchemy URL of the shadow ledger")
-    ap.add_argument("--tick", action="store_true",
-                    help="decide the follow-ups that are due, once, and exit")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--tick", action="store_true",
+                      help="decide the follow-ups that are due, once, and exit")
+    mode.add_argument("--episode", metavar="EVENT_ID", help="show one recorded shadow episode")
     args = ap.parse_args()
+    if args.episode is not None:
+        episode = read_episode(create_engine(args.db), args.episode, SystemClock())
+        if episode is None:
+            ap.exit(1, f"No shadow episode for event {args.episode!r}\n")
+        print(render_episode(episode))
+        return
     recorder = ShadowRecorder(Ledger(url=args.db))
     if args.tick:
         print(f"decided {recorder.tick()} follow-ups; {recorder.pending()} still scheduled")

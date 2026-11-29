@@ -42,6 +42,10 @@ shadow-tick:  ## decide due shadow follow-ups once (cron), only when the server 
 shadow-report:  ## what shadow mode saw, would have done, and what came back unaided
 	$(VENV)/python -m src.shadow --db $(SHADOW_DB)
 
+.PHONY: shadow-episode
+shadow-episode:  ## show one shadow episode: make shadow-episode ID=pay_1
+	$(VENV)/python -m src.shadow --db "$(SHADOW_DB)" --episode="$$ID"
+
 contact-export:  ## every recorded contact, with contract breaches: make contact-export OUT=contacts.csv
 	$(VENV)/python -m src.policy.check --db $(SHADOW_DB) --out $(OUT)
 
