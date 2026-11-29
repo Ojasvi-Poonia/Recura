@@ -44,7 +44,8 @@ stays as it was written and the release is evidence of the change of mind. From 
 moment of the release the hold no longer counts. A hold that is already confirmed
 cannot be released - the contact happened and stays one - and a hold that has lapsed or
 been released answers so, and changes nothing. A contact confirmed against a released
-check is refused as covered by it: it is recorded without the check, and flagged.
+check is refused (409); the caller records it again without the check_id, and it is
+flagged as unchecked.
 
 WHAT THIS DOES NOT DO
 That one-at-a-time ordering is a lock in the server process. It holds for `make serve`,
@@ -63,7 +64,7 @@ import sys
 import threading
 import uuid
 import zlib
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -287,6 +288,15 @@ def _aware(value: datetime | None) -> datetime | None:
     return value.replace(tzinfo=get_market().timezone)
 
 
+# A time, or the clock to read it from. The API passes the clock, so the time is read
+# once the customer's turn is held and no earlier writer can be dated after it.
+Now = datetime | Callable[[], datetime]
+
+
+def _read(now: Now) -> datetime:
+    return now() if callable(now) else now
+
+
 def _stored(value: datetime) -> str:
     return _aware(value).astimezone(UTC).isoformat()
 
@@ -441,7 +451,8 @@ class PolicyCheckLog:
                 policy_holds.c.customer_id == customer_id,
                 policy_holds.c.check_id.not_in(confirmed))).mappings().all()
             given_back = {check_id: datetime.fromisoformat(at) for check_id, at in conn.execute(
-                select(policy_hold_releases.c.check_id, policy_hold_releases.c.released_at))}
+                select(policy_hold_releases.c.check_id, policy_hold_releases.c.released_at)
+                .where(policy_hold_releases.c.check_id.in_([r["check_id"] for r in rows])))}
         tz = get_market().timezone
         held = (Hold(check_id=r["check_id"],
                      due_at=datetime.fromisoformat(r["due_at"]).astimezone(tz),
@@ -458,7 +469,7 @@ class PolicyCheckLog:
                 policy_hold_releases.c.check_id == check_id)).mappings().first()
         return dict(row) if row else None
 
-    def release(self, check_id: str, now: datetime, reason: str | None = None
+    def release(self, check_id: str, now: Now, reason: str | None = None
                 ) -> HoldReleased:
         """Give a hold back. Raises HoldNotFound, or HoldNotReleasable if it holds nothing
         or its contact is already confirmed. Releasing twice, or after it lapsed, only says so."""
@@ -468,7 +479,7 @@ class PolicyCheckLog:
         # Under the customer's turn, so a confirmation cannot land between the look and
         # the insert and leave a contact that has a release beside it.
         with self.turn(row["customer_id"]):
-            return self._release(row, now, reason)
+            return self._release(row, _read(now), reason)
 
     def _release(self, row: dict, now: datetime, reason: str | None) -> HoldReleased:
         check_id = row["check_id"]
@@ -509,10 +520,10 @@ class PolicyCheckLog:
                 policy_contacts.c.contact_ref == contact_ref)).mappings().first()
         return dict(row) if row else None
 
-    def confirm(self, contact: ConfirmedContact, now: datetime) -> ContactRecorded:
+    def confirm(self, contact: ConfirmedContact, now: Now) -> ContactRecorded:
         """Record a contact that happened. Raises ContactRejected if it cannot be true."""
         with self.turn(contact.customer_id):
-            return self._confirm(contact, now)
+            return self._confirm(contact, _read(now))
 
     def _confirm(self, contact: ConfirmedContact, now: datetime) -> ContactRecorded:
         contacted_at = _aware(contact.contacted_at)
@@ -683,7 +694,8 @@ def _slot_held(holds: list[Hold]) -> BlockedRule:
         rule_id=SLOT_HELD_RULE,
         reason=(f"Check {first.check_id} was allowed to contact this customer at "
                 f"{first.due_at:%Y-%m-%d %H:%M} and has not confirmed it. The slot is held "
-                f"until {until:%Y-%m-%d %H:%M}, or until that contact is confirmed."))
+                f"until {until:%Y-%m-%d %H:%M}, or until that contact is confirmed or the "
+                f"check is released."))
 
 
 def _verdict(proposal: ProposedAction, log: PolicyCheckLog | None, now: datetime,
@@ -709,7 +721,7 @@ def _hold(check_id: str, proposal: ProposedAction, verdict: PolicyVerdict,
     return Hold(check_id=check_id, due_at=due, expires_at=due + HOLD_FOR)
 
 
-def check(proposal: ProposedAction, now: datetime, log: PolicyCheckLog | None = None,
+def check(proposal: ProposedAction, now: Now, log: PolicyCheckLog | None = None,
           policy: dict | None = None) -> CheckResult:
     """Answer, and write the answer down if there is somewhere to write it.
 
@@ -718,9 +730,9 @@ def check(proposal: ProposedAction, now: datetime, log: PolicyCheckLog | None = 
     log, an allowed contact also holds its slot, written in the same transaction.
     """
     if log is None:
-        return _answer(proposal, now, None, policy)
+        return _answer(proposal, _read(now), None, policy)
     with log.turn(proposal.customer_id):
-        return _answer(proposal, now, log, policy)
+        return _answer(proposal, _read(now), log, policy)
 
 
 def _answer(proposal: ProposedAction, now: datetime, log: PolicyCheckLog | None,

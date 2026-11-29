@@ -136,9 +136,9 @@ a caller that under-reports is caught and told (`history.caller_under_reported`)
 
 One allowed check is permission for one contact: the event and channel it asked about,
 sent between the check and the end of its hold. The hold keeps that customer's slot
-until the contact is confirmed or 15 minutes after the time it was cleared for, so a
-second sender asking in the meantime is refused with `check.slot_held` and told which
-check holds it. A contact made without asking, or outside what its check covered, is
+until the contact is confirmed, the check is released, or 15 minutes after the time it
+was cleared for, so a second sender asking in the meantime is refused with
+`check.slot_held` and told which check holds it. A contact made without asking, or outside what its check covered, is
 still recorded and counted, and marked unchecked. A sender that decides not to send gives
 the slot back with `POST /policy/holds/{check_id}/release`; a confirmed contact cannot be
 released.

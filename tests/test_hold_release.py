@@ -8,6 +8,8 @@ when there is nothing to release.
 """
 
 import csv
+import zlib
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 
 import pytest
@@ -35,6 +37,43 @@ AUTH = {"Authorization": f"Bearer {API_KEY}"}
 @pytest.fixture
 def log(tmp_path):
     return PolicyCheckLog(create_engine(f"sqlite:///{tmp_path / 'release.db'}", future=True))
+
+
+# -- ordering ----------------------------------------------------------------------
+
+
+def _turn_is_held(log, customer_id) -> bool:
+    lock = log._locks[zlib.crc32(customer_id.encode()) % len(log._locks)]
+    if lock.acquire(blocking=False):
+        lock.release()
+        return False
+    return True
+
+
+def test_the_clock_is_read_only_once_the_customer_s_turn_is_held(log):
+    """Read before the turn, an answer could be dated after a release it never saw."""
+    first = check(proposal(), NOW, log)
+    seen = []
+
+    def clock():
+        seen.append(_turn_is_held(log, "cust_1"))
+        return NOW + timedelta(minutes=1)
+
+    check(proposal(), clock, log)
+    log.release(first.check_id, clock)
+    log.confirm(contact(NOW), clock)
+
+    assert seen == [True, True, True]
+
+
+def test_concurrent_first_requests_share_one_check_log(tmp_path, monkeypatch):
+    monkeypatch.setenv(api.SHADOW_DB_ENV, f"sqlite:///{tmp_path / 'race.db'}")
+    api._check_log_for.cache_clear()
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        logs = list(pool.map(lambda _: api.check_log(), range(16)))
+    api._check_log_for.cache_clear()
+
+    assert len({id(log) for log in logs}) == 1
 
 
 # -- giving the slot back -----------------------------------------------------------
