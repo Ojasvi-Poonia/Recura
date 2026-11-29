@@ -1,7 +1,7 @@
 # Roadmap
 
 What exists, what does not, and what stands between this repository and a live pilot.
-Dated 2026-11-16, updated 2026-11-28.
+Dated 2026-11-16, updated 2026-11-29.
 
 ## What is built
 
@@ -14,6 +14,7 @@ Dated 2026-11-16, updated 2026-11-28.
 | Bring-your-own-data import and audit report | `make import`, `make audit` | Razorpay and Stripe profiles |
 | Shadow mode with a measured unaided baseline | `make serve SHADOW=1` | Single tenant, SQLite |
 | Shadow episodes that run their course in real time | `ShadowRecorder.tick()`, `make shadow-tick` | Follow-ups scheduled on the loop's spacing, replayable on a virtual clock |
+| Shadow ledger lookup by event id | `GET /shadow/episodes/{event_id}`, `make shadow-episode ID=pay_1` | Opening failure, decision history with EVs and policy reasons, outcome and next look |
 | Arm assignment on arrival, and an A/A check on live traffic | `src/assignment.py`, `make shadow-report` | Both arms untreated; no live test yet |
 | Contract check for other systems | `POST /policy/check` | Counts contacts from its own record and the caller's, whichever is stricter |
 | Contact record, judged against the contract | `POST /policy/contacts`, `make contact-export` | Single tenant; an allowed check holds the slot in one server process; `POST /policy/holds/{check_id}/release` gives it back early |
@@ -44,7 +45,7 @@ Stated plainly, because each one changes what the benchmark number means.
 | No outcome learning | Feed the paid-unaided outcomes shadow mode already joins into the do-nothing posterior |
 | One tenant | `merchant_id` scoping for the contract, costs, templates and posteriors |
 | SQLite | MySQL or Postgres; the schema is already portable and the triggers exist for MySQL |
-| One read endpoint | Ledger search by event, and a policy-diff ("what if") view over `eval/replay.py` |
+| No policy-diff view | A "what if" view over `eval/replay.py` |
 
 ### 2. More gateways
 

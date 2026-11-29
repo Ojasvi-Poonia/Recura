@@ -103,6 +103,14 @@ spacing as the batch loop, and `make serve SHADOW=1` takes them as they come due
 `make shadow-tick` from cron). An episode stops being looked at once money arrives on
 its order, invoice or subscription, after the contract's 21 days, or after five decisions.
 
+Look up a failure by event id to see every decision, the options and policy reasons behind
+it, and the recorded outcome or next scheduled look. The same view is available at
+`GET /shadow/episodes/{event_id}` with `Authorization: Bearer $RECURA_API_KEY`.
+
+```bash
+make shadow-episode ID=pay_1
+```
+
 Shadow mode also runs an **A/A test on your traffic**. Each failure is assigned, on
 arrival, the arm a live test would put its customer in — a pure function of the customer
 id, stored in a table the database refuses to update. Neither arm is treated, so the two
