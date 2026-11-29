@@ -11,9 +11,10 @@ the answer are written to a table the database refuses to update or delete.
 
     POST /policy/check                               may this action be taken?
     POST /policy/contacts                            this contact was made
+    POST /policy/holds/{check_id}/release            this allowed contact will not be sent
     GET  /policy/customers/{customer_id}/contacts    every recorded contact, checked
                                                      against the contract
-    Authorization: Bearer $RECURA_API_KEY on all three
+    Authorization: Bearer $RECURA_API_KEY on all of these
 
 THE HISTORY IS RECORDED, NOT ONLY REPORTED
 A gate that counts contacts from what the caller tells it is only as honest as the
@@ -37,11 +38,18 @@ says so (`check.slot_held`) and names the check holding it. Confirming the conta
 replaces the hold with the contact itself; a hold nobody confirms lapses. Checks for one
 customer are answered one at a time, so the read and the hold cannot interleave.
 
+A sender that is told yes and then decides not to send gives the slot back by releasing
+the check that holds it. A release is a row in its own insert-only table, so the hold
+stays as it was written and the release is evidence of the change of mind. From the
+moment of the release the hold no longer counts. A hold that is already confirmed
+cannot be released - the contact happened and stays one - and a hold that has lapsed or
+been released answers so, and changes nothing. A contact confirmed against a released
+check is refused as covered by it: it is recorded without the check, and flagged.
+
 WHAT THIS DOES NOT DO
 That one-at-a-time ordering is a lock in the server process. It holds for `make serve`,
 which runs one process; a deployment with several workers needs the lock in the database
-instead, a per-customer row lock once this moves off SQLite. There is no early release:
-a sender that is told yes and then decides not to send keeps the slot until it lapses.
+instead, a per-customer row lock once this moves off SQLite.
 
 No model is involved anywhere on this path, and nothing here executes the action.
 """
@@ -60,6 +68,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Column, Integer, MetaData, String, Table, Text, create_engine, select
@@ -92,6 +101,7 @@ CONTACT_ACTIONS = frozenset({ActionType.NUDGE, ActionType.ESCALATE_HUMAN})
 # then never sent does not keep a customer from being contacted for the rest of the day.
 HOLD_FOR = timedelta(minutes=15)
 SLOT_HELD_RULE = "check.slot_held"
+MAX_REASON_LENGTH = 200
 # Checks for one customer are serialised; checks for different customers mostly are not.
 LOCK_STRIPES = 64
 
@@ -134,6 +144,16 @@ policy_holds = Table(
     Column("customer_id", String(MAX_ID_LENGTH), nullable=False, index=True),
     Column("due_at", String(40), nullable=False),       # UTC: when the contact may go
     Column("expires_at", String(40), nullable=False),   # UTC
+)
+
+# A hold given back by the sender that asked for it. Never edited: from `released_at` on
+# the hold no longer counts, and the hold row itself stays as it was written.
+policy_hold_releases = Table(
+    "policy_hold_releases", metadata,
+    # The primary key makes a second release of one hold impossible, not just unlikely.
+    Column("check_id", String(32), primary_key=True),
+    Column("released_at", String(40), nullable=False),   # UTC
+    Column("reason", String(MAX_REASON_LENGTH)),
 )
 
 
@@ -222,6 +242,13 @@ class ContactRecorded(BaseModel):
     recorded_contacts_last_7d: int
 
 
+class HoldReleased(BaseModel):
+    check_id: str
+    status: Literal["released", "already_lapsed", "already_released"]
+    # When the slot was given back, or, for a hold that lapsed by itself, when it lapsed.
+    at: datetime
+
+
 class ContactEntry(BaseModel):
     """One recorded contact, judged against the contract as it stands."""
 
@@ -243,6 +270,14 @@ class Hold:
 
 class ContactRejected(Exception):
     """A confirmation that would make the record untrue. The message says why."""
+
+
+class HoldNotFound(LookupError):
+    """There is no check with that id."""
+
+
+class HoldNotReleasable(Exception):
+    """The check holds nothing that can be given back. The message says why."""
 
 
 def _aware(value: datetime | None) -> datetime | None:
@@ -405,12 +440,62 @@ class PolicyCheckLog:
             rows = conn.execute(select(policy_holds).where(
                 policy_holds.c.customer_id == customer_id,
                 policy_holds.c.check_id.not_in(confirmed))).mappings().all()
+            given_back = {check_id: datetime.fromisoformat(at) for check_id, at in conn.execute(
+                select(policy_hold_releases.c.check_id, policy_hold_releases.c.released_at))}
         tz = get_market().timezone
         held = (Hold(check_id=r["check_id"],
                      due_at=datetime.fromisoformat(r["due_at"]).astimezone(tz),
                      expires_at=datetime.fromisoformat(r["expires_at"]).astimezone(tz))
                 for r in rows)
-        return sorted((h for h in held if h.expires_at > now), key=lambda h: h.due_at)
+        # A release counts from its own time: a question asked before it saw the hold.
+        return sorted((h for h in held if h.expires_at > now
+                       and not (h.check_id in given_back and given_back[h.check_id] <= now)),
+                      key=lambda h: h.due_at)
+
+    def _release_row(self, check_id: str) -> dict | None:
+        with self.engine.begin() as conn:
+            row = conn.execute(select(policy_hold_releases).where(
+                policy_hold_releases.c.check_id == check_id)).mappings().first()
+        return dict(row) if row else None
+
+    def release(self, check_id: str, now: datetime, reason: str | None = None
+                ) -> HoldReleased:
+        """Give a hold back. Raises HoldNotFound, or HoldNotReleasable if it holds nothing
+        or its contact is already confirmed. Releasing twice, or after it lapsed, only says so."""
+        row = self._check_row(check_id)
+        if row is None:
+            raise HoldNotFound(f"no check with id {check_id}")
+        # Under the customer's turn, so a confirmation cannot land between the look and
+        # the insert and leave a contact that has a release beside it.
+        with self.turn(row["customer_id"]):
+            return self._release(row, now, reason)
+
+    def _release(self, row: dict, now: datetime, reason: str | None) -> HoldReleased:
+        check_id = row["check_id"]
+        with self.engine.begin() as conn:
+            expires = conn.execute(select(policy_holds.c.expires_at).where(
+                policy_holds.c.check_id == check_id)).scalar()
+            confirmed = conn.execute(select(policy_contacts.c.contact_id).where(
+                policy_contacts.c.check_id == check_id)).first()
+        if expires is None:
+            why = ("was refused" if not row["allowed"]
+                   else f"was for {row['action']}, which holds no contact slot")
+            raise HoldNotReleasable(f"check {check_id} {why}, so it held no contact slot")
+        if confirmed is not None:
+            raise HoldNotReleasable(
+                f"check {check_id} has been confirmed: that contact was made and stays "
+                "in the record")
+        earlier = self._release_row(check_id)
+        if earlier is not None:
+            return HoldReleased(check_id=check_id, status="already_released",
+                                at=datetime.fromisoformat(earlier["released_at"]))
+        lapsed = datetime.fromisoformat(expires)
+        if lapsed <= now:
+            return HoldReleased(check_id=check_id, status="already_lapsed", at=lapsed)
+        with self.engine.begin() as conn:
+            conn.execute(policy_hold_releases.insert().values(
+                check_id=check_id, released_at=_stored(now), reason=reason))
+        return HoldReleased(check_id=check_id, status="released", at=now)
 
     def _check_row(self, check_id: str) -> dict | None:
         with self.engine.begin() as conn:
@@ -426,6 +511,10 @@ class PolicyCheckLog:
 
     def confirm(self, contact: ConfirmedContact, now: datetime) -> ContactRecorded:
         """Record a contact that happened. Raises ContactRejected if it cannot be true."""
+        with self.turn(contact.customer_id):
+            return self._confirm(contact, now)
+
+    def _confirm(self, contact: ConfirmedContact, now: datetime) -> ContactRecorded:
         contacted_at = _aware(contact.contacted_at)
         if contacted_at > now + MAX_CLOCK_SKEW:
             raise ContactRejected(
@@ -489,6 +578,10 @@ class PolicyCheckLog:
                 f"check {contact.check_id} was refused ({row['blocked_rules']}). Record "
                 "the contact without a check_id if it was made anyway; it will be "
                 "flagged as unchecked")
+        if self._release_row(contact.check_id) is not None:
+            raise ContactRejected(
+                f"check {contact.check_id} was released, so it no longer covers a contact"
+                "; record it without a check_id and it will be flagged as unchecked")
         # Permission for the contact that was asked about, not for any later one. A
         # mismatch is still a contact and can still be recorded - without the check_id,
         # so the record shows it was not the one the gate approved.

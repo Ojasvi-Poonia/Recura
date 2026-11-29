@@ -16,7 +16,7 @@ Dated 2026-11-16, updated 2026-11-28.
 | Shadow episodes that run their course in real time | `ShadowRecorder.tick()`, `make shadow-tick` | Follow-ups scheduled on the loop's spacing, replayable on a virtual clock |
 | Arm assignment on arrival, and an A/A check on live traffic | `src/assignment.py`, `make shadow-report` | Both arms untreated; no live test yet |
 | Contract check for other systems | `POST /policy/check` | Counts contacts from its own record and the caller's, whichever is stricter |
-| Contact record, judged against the contract | `POST /policy/contacts`, `make contact-export` | Single tenant; an allowed check holds the slot in one server process |
+| Contact record, judged against the contract | `POST /policy/contacts`, `make contact-export` | Single tenant; an allowed check holds the slot in one server process; `POST /policy/holds/{check_id}/release` gives it back early |
 | Razorpay test-mode integration | `make tier1` | Verified against the live test API |
 | Gateways: Razorpay, Stripe, Cashfree, PhonePe, Juspay, Adyen, Braintree, Checkout.com | `/webhooks/{gateway}`, `config/psp/` | Every published code translated, by test; only INR decided on |
 
@@ -62,14 +62,12 @@ What is left:
 ### 3. Harden the contract check for more than one sender
 
 The check counts from a record of confirmed contacts, an allowed contact holds its slot
-until it is confirmed or lapses, and the record exports with every breach marked. What
+until it is confirmed, released or lapses, and the record exports with every breach marked. What
 is left:
 
 - **The hold's lock in the database.** Checks for one customer are serialised by a lock
   in the server process, which is enough for `make serve`. Several workers need a
   per-customer row lock instead, which comes with the move off SQLite.
-- **Early release**, so a sender that decides not to send can give the slot back
-  instead of waiting 15 minutes for it to lapse.
 - **Per-merchant contracts.** One `policy.yaml` today.
 - **Consent and template evidence in the record**, so the export can judge those rules
   too, not only timing and frequency.
