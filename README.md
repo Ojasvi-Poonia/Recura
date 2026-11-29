@@ -103,6 +103,14 @@ spacing as the batch loop, and `make serve SHADOW=1` takes them as they come due
 `make shadow-tick` from cron). An episode stops being looked at once money arrives on
 its order, invoice or subscription, after the contract's 21 days, or after five decisions.
 
+Look up a failure by event id to see every decision, the options and policy reasons behind
+it, and the recorded outcome or next scheduled look. The same view is available at
+`GET /shadow/episodes/{event_id}` with `Authorization: Bearer $RECURA_API_KEY`.
+
+```bash
+make shadow-episode ID=pay_1
+```
+
 Shadow mode also runs an **A/A test on your traffic**. Each failure is assigned, on
 arrival, the arm a live test would put its customer in — a pure function of the customer
 id, stored in a table the database refuses to update. Neither arm is treated, so the two
@@ -136,16 +144,18 @@ a caller that under-reports is caught and told (`history.caller_under_reported`)
 
 One allowed check is permission for one contact: the event and channel it asked about,
 sent between the check and the end of its hold. The hold keeps that customer's slot
-until the contact is confirmed or 15 minutes after the time it was cleared for, so a
-second sender asking in the meantime is refused with `check.slot_held` and told which
-check holds it. A contact made without asking, or outside what its check covered, is
-still recorded and counted, and marked unchecked.
+until the contact is confirmed, the check is released, or 15 minutes after the time it
+was cleared for, so a second sender asking in the meantime is refused with
+`check.slot_held` and told which check holds it. A contact made without asking, or outside what its check covered, is
+still recorded and counted, and marked unchecked. A sender that decides not to send gives
+the slot back with `POST /policy/holds/{check_id}/release`; a confirmed contact cannot be
+released.
 
 `GET /policy/customers/{id}/contacts` returns one customer's contacts, each marked with
 any contact rule it broke (outside hours, over the weekly cap, too soon after the last);
 `make contact-export OUT=contacts.csv` writes every customer's. That is the record of when
 and how often each customer was contacted, with the breaches already found. Details,
-and the limits of the hold (one server process; no early release), are in
+and the limits of the hold (one server process), are in
 [`src/policy/check.py`](src/policy/check.py).
 
 **4. A live test against a holdout is not in this repository.** Sending is simulated and a
