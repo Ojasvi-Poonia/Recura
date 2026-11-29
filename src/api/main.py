@@ -23,6 +23,7 @@ import json
 import logging
 import os
 import sys
+import threading
 from contextlib import asynccontextmanager, suppress
 from functools import lru_cache
 from typing import Annotated
@@ -30,6 +31,7 @@ from typing import Annotated
 from fastapi import Depends, FastAPI, Header, HTTPException, Path, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 
@@ -40,11 +42,15 @@ from src.ingest.webhook import IdempotencyStore, IngestResult, Outcome
 from src.ledger.store import Ledger
 from src.policy.check import (
     MAX_ID_LENGTH,
+    MAX_REASON_LENGTH,
     CheckResult,
     ConfirmedContact,
     ContactEntry,
     ContactRecorded,
     ContactRejected,
+    HoldNotFound,
+    HoldNotReleasable,
+    HoldReleased,
     PolicyCheckLog,
     ProposedAction,
     check,
@@ -131,8 +137,21 @@ def shadow_recorder() -> ShadowRecorder | None:
     return _recorder_for(url) if url else None
 
 
-@lru_cache(maxsize=4)
+_check_log_lock = threading.Lock()
+
+
 def _check_log_for(url: str) -> PolicyCheckLog:
+    # One log per URL, and so one set of customer locks: two first requests racing an
+    # empty cache would otherwise each build a log and take different locks.
+    with _check_log_lock:
+        return _new_check_log(url)
+
+
+_check_log_for.cache_clear = lambda: _new_check_log.cache_clear()  # type: ignore[attr-defined]
+
+
+@lru_cache(maxsize=4)
+def _new_check_log(url: str) -> PolicyCheckLog:
     # Not through the shadow recorder: that builds an agent, with its priors and LLM
     # provider, and the contract check must answer without either.
     return PolicyCheckLog(_engine_for(url))
@@ -312,7 +331,7 @@ def policy_check(proposal: ProposedAction) -> CheckResult:
     says whether it was (`logged`), and counts contacts from that record as well as from
     what the caller reports. Nothing is executed.
     """
-    return check(proposal, _clock.now(), check_log())
+    return check(proposal, _clock.now, check_log())
 
 
 @app.post("/policy/contacts", response_model=ContactRecorded,
@@ -320,8 +339,29 @@ def policy_check(proposal: ProposedAction) -> CheckResult:
 def policy_contact(contact: ConfirmedContact, log: CheckLogDep) -> ContactRecorded:
     """Record a contact the caller has made, so later checks count it."""
     try:
-        return log.confirm(contact, _clock.now())
+        return log.confirm(contact, _clock.now)
     except ContactRejected as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+class ReleaseRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reason: str | None = Field(default=None, max_length=MAX_REASON_LENGTH)
+
+
+@app.post("/policy/holds/{check_id}/release", response_model=HoldReleased,
+          dependencies=[Depends(require_api_key)])
+def policy_hold_release(
+    check_id: Annotated[str, Path(min_length=1, max_length=MAX_ID_LENGTH)],
+    log: CheckLogDep,
+    body: ReleaseRequest | None = None,
+) -> HoldReleased:
+    """Give back the slot an allowed contact check holds, because it will not be sent."""
+    try:
+        return log.release(check_id, _clock.now, body.reason if body else None)
+    except HoldNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except HoldNotReleasable as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 

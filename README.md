@@ -144,16 +144,18 @@ a caller that under-reports is caught and told (`history.caller_under_reported`)
 
 One allowed check is permission for one contact: the event and channel it asked about,
 sent between the check and the end of its hold. The hold keeps that customer's slot
-until the contact is confirmed or 15 minutes after the time it was cleared for, so a
-second sender asking in the meantime is refused with `check.slot_held` and told which
-check holds it. A contact made without asking, or outside what its check covered, is
-still recorded and counted, and marked unchecked.
+until the contact is confirmed, the check is released, or 15 minutes after the time it
+was cleared for, so a second sender asking in the meantime is refused with
+`check.slot_held` and told which check holds it. A contact made without asking, or outside what its check covered, is
+still recorded and counted, and marked unchecked. A sender that decides not to send gives
+the slot back with `POST /policy/holds/{check_id}/release`; a confirmed contact cannot be
+released.
 
 `GET /policy/customers/{id}/contacts` returns one customer's contacts, each marked with
 any contact rule it broke (outside hours, over the weekly cap, too soon after the last);
 `make contact-export OUT=contacts.csv` writes every customer's. That is the record of when
 and how often each customer was contacted, with the breaches already found. Details,
-and the limits of the hold (one server process; no early release), are in
+and the limits of the hold (one server process), are in
 [`src/policy/check.py`](src/policy/check.py).
 
 **4. A live test against a holdout is not in this repository.** Sending is simulated and a
