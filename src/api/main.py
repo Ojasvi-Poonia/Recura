@@ -49,7 +49,7 @@ from src.policy.check import (
     ProposedAction,
     check,
 )
-from src.shadow import ShadowRecorder, ShadowSummary
+from src.shadow import ShadowEpisode, ShadowRecorder, ShadowSummary, read_episode
 
 WEBHOOK_SECRET_ENV = "RAZORPAY_WEBHOOK_SECRET"
 SHADOW_DB_ENV = "RECURA_SHADOW_DB"
@@ -270,6 +270,21 @@ def shadow_summary() -> ShadowSummary:
     if shadow is None:
         raise HTTPException(status_code=503, detail=f"shadow mode is off: set {SHADOW_DB_ENV}")
     return shadow.summary()
+
+
+@app.get("/shadow/episodes/{event_id}", response_model=ShadowEpisode,
+         dependencies=[Depends(require_api_key)])
+def shadow_episode(
+    event_id: Annotated[str, Path(min_length=1, max_length=MAX_ID_LENGTH)],
+) -> ShadowEpisode:
+    """The opening failure, decisions and outcome for one shadow episode."""
+    url = os.getenv(SHADOW_DB_ENV)
+    if not url:
+        raise HTTPException(status_code=503, detail=f"shadow mode is off: set {SHADOW_DB_ENV}")
+    episode = read_episode(_engine_for(url), event_id, _clock)
+    if episode is None:
+        raise HTTPException(status_code=404, detail="shadow episode not found")
+    return episode
 
 
 def check_log() -> PolicyCheckLog | None:
