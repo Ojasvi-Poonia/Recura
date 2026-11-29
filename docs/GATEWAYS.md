@@ -20,7 +20,7 @@ taxonomy maps, and a test enforces it.
 |---|---|---|---|---|
 | Razorpay | `/webhooks/razorpay` | all 115 published reasons (the pivot itself) | razorpay.com/docs, 2026-08-26 | |
 | Stripe | `/webhooks/stripe` | 50 card decline codes + 4 Radar outcomes | docs.stripe.com, 2026-11-16 and 2026-11-26 | local-payment-method decline codes |
-| Cashfree | via `/webhooks/recura` | 152 UPI codes | cashfree.com/docs upi-error-codes, 2026-11-26 | Cashfree publishes no card or netbanking failure table (its docs index checked 2026-11-28; the UPI page is the only one) |
+| Cashfree | `/webhooks/cashfree` | 152 UPI codes | cashfree.com/docs upi-error-codes, 2026-11-26 | Cashfree publishes no card or netbanking failure table (its docs index checked 2026-11-28; the UPI page is the only one) |
 | PhonePe | via `/webhooks/recura` | 127 error codes (172 rows) | developer.phonepe.com common-errors, 2026-11-26 and 2026-11-28 | refund-stage rows (not customer failures) |
 | Juspay | via `/webhooks/recura` | 3 failure statuses | juspay.io transaction-status, 2026-11-26 | Juspay publishes no table of the bank codes it passes through; those are kept, not translated |
 | Adyen | via `/webhooks/recura` | 41 refusal reasons | docs.adyen.com refusal-reasons, 2026-11-26 | raw acquirer responses |
@@ -46,6 +46,7 @@ reason, because the contact rules for that country have not been checked.
 ```
 POST /webhooks/razorpay   X-Razorpay-Signature   RAZORPAY_WEBHOOK_SECRET (or RECURA_WEBHOOK_SECRET_RAZORPAY)
 POST /webhooks/stripe     Stripe-Signature       RECURA_WEBHOOK_SECRET_STRIPE
+POST /webhooks/cashfree   X-Webhook-Signature    RECURA_WEBHOOK_SECRET_CASHFREE (the PG client secret)
 POST /webhooks/recura     X-Recura-Signature     RECURA_WEBHOOK_SECRET_RECURA
 ```
 
@@ -53,6 +54,27 @@ An unknown gateway is a 404 naming the known ones. A known gateway with no secre
 503: an unverifiable webhook is never processed. A bad signature is a 401. Delivery ids
 are the gateway's own (`x-razorpay-event-id`, the Stripe event `id`, the neutral
 format's `id`), namespaced by gateway so that two gateways can never collide.
+
+### Cashfree
+
+Read 2026-11-30 from cashfree.com/docs/payments/online/webhooks/signature-verification,
+.../webhooks/overview and .../api-reference/payments/previous/v2023-08-01/payments/webhooks.
+
+- The signature is `x-webhook-signature` = Base64(HMAC-SHA256(`x-webhook-timestamp` +
+  raw body)), keyed with the PG client secret. The timestamp and body are joined with no
+  separator: the docs' pseudocode `$timestamp.$payload` uses PHP's concatenation dot, and
+  their PHP and Python samples both concatenate directly.
+- Cashfree documents no timestamp tolerance. Recura refuses a timestamp more than five
+  minutes off, the same window as its own format; that is Recura's choice, not Cashfree's.
+- Delivery is at least once. `x-idempotency-header` is the dedupe key where Cashfree
+  sends it (webhook versions from 2025-01-01); otherwise the id is built from the type,
+  payment id and payment status. No ordering is documented.
+- `PAYMENT_FAILED_WEBHOOK` and `PAYMENT_USER_DROPPED_WEBHOOK` are failures, translated
+  by `config/psp/cashfree.yaml` exactly as an import is (the subcode first). A failed
+  sample carries `error_code_raw` null, so no reason is translated and the failure is
+  handled as UNKNOWN. `PAYMENT_SUCCESS_WEBHOOK` stops the episode. Amounts are rupees.
+- Only the 2023-08-01 payload shape was verified; no live Cashfree delivery has been
+  received. Codes are still UPI only.
 
 ### Stripe
 
@@ -115,5 +137,5 @@ a 422 naming the problem, never a silently ignored fact.
 3. `make test`. The coverage test fails until every published code is translated.
 
 Senders can then use the neutral format at once. A dedicated webhook adapter
-(`src/ingest/gateways/`) is only worth writing when the gateway signs its webhooks in its
-own way.
+(`src/ingest/gateways/`, as for Cashfree) is only worth writing when the gateway signs its
+webhooks in its own way.

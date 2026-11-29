@@ -75,8 +75,8 @@ taxonomy understood. It says on the page that it is a triage and not a forecast.
 | Checkout.com | `PSP=checkout` | all 189 soft, hard and risk codes; API payment objects |
 | anything else | none | a CSV with `event_id`, `amount`, `failed_at`; see [`docs/PSP_PROFILES.md`](docs/PSP_PROFILES.md) |
 
-Live webhooks are received from Razorpay and Stripe directly, and from any other system
-through one signed neutral format that names its gateway's profile. One failure gets the
+Live webhooks are received from Razorpay, Stripe and Cashfree directly, and from any other
+system through one signed neutral format that names its gateway's profile. One failure gets the
 same diagnosis whichever gateway sent it. What each table covers, what could not be read
 (PayU, NPCI's own list), and how to add a gateway: [`docs/GATEWAYS.md`](docs/GATEWAYS.md).
 

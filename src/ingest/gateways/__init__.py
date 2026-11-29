@@ -4,7 +4,7 @@ Everything past ingest - taxonomy, decide, policy, ledger, shadow mode - reads a
 `RiskEvent` or a stop and never asks which gateway it came from. This package is where
 "which gateway" is answered, once, at the edge:
 
-    POST /webhooks/{gateway}        razorpay | stripe | recura (the neutral format)
+    POST /webhooks/{gateway}        razorpay | stripe | cashfree | recura (the neutral format)
 
 Each adapter does three things, and only these:
 
@@ -19,8 +19,9 @@ onto it by a PSP profile (config/psp/), which may only point at a reason the tax
 maps. A gateway with no adapter of its own can still send failures through the neutral
 `recura` format, naming its profile so its codes are translated the same way.
 
-Secrets: RECURA_WEBHOOK_SECRET_<GATEWAY>, e.g. RECURA_WEBHOOK_SECRET_STRIPE. Razorpay
-also accepts RAZORPAY_WEBHOOK_SECRET, which predates this package.
+Secrets: RECURA_WEBHOOK_SECRET_<GATEWAY>, e.g. RECURA_WEBHOOK_SECRET_STRIPE; for Cashfree it
+is the PG client secret. Razorpay also accepts RAZORPAY_WEBHOOK_SECRET, which predates
+this package.
 """
 
 from __future__ import annotations
@@ -61,11 +62,13 @@ def secret_for(gateway: Gateway) -> str | None:
 def gateways() -> dict[str, Gateway]:
     # Imported here so that each adapter may import from this package's siblings
     # without a cycle.
+    from src.ingest.gateways.cashfree import CashfreeGateway
     from src.ingest.gateways.generic import RecuraGateway
     from src.ingest.gateways.razorpay import RazorpayGateway
     from src.ingest.gateways.stripe import StripeGateway
 
-    return {g.name: g for g in (RazorpayGateway(), StripeGateway(), RecuraGateway())}
+    return {g.name: g for g in (RazorpayGateway(), StripeGateway(), CashfreeGateway(),
+                                RecuraGateway())}
 
 
 def get_gateway(name: str) -> Gateway | None:

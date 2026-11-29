@@ -36,7 +36,7 @@ from __future__ import annotations
 
 import argparse
 import csv
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation
 import json
 import sys
 from collections import Counter
@@ -160,8 +160,14 @@ def to_risk_event(row: dict, merchant_id: str, amounts_are_major: bool) -> RiskE
         raise ImportError_(
             f"row {row.get('event_id', '?')} has an unreadable amount "
             f"{row['amount']!r}") from exc
-    minor = int((amount * market.currency.minor_per_major).to_integral_value(ROUND_HALF_UP)) \
-        if amounts_are_major else int(amount.to_integral_value(ROUND_HALF_UP))
+    scaled = amount * market.currency.minor_per_major if amounts_are_major else amount
+    # Refused, never rounded: an amount finer than one paisa, or not a number at all, means
+    # the column is not what the profile says it is, and rounding would hide that.
+    if not scaled.is_finite() or scaled < 0 or scaled != scaled.to_integral_value():
+        raise ImportError_(
+            f"row {row.get('event_id', '?')} has an amount {row['amount']!r} that is not a "
+            f"whole number of {market.currency.code} minor units")
+    minor = int(scaled)
 
     reason = (row.get("error_reason") or row.get("error_code") or "").strip() or None
     code = _error_code(row, reason)
