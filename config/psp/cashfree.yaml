@@ -1,4 +1,6 @@
-# Cashfree Payments, as returned by "Get Payments for an Order" (API v2023-08-01) or
+# Cashfree Payments, as returned by "Get Payments for an Order" (API v2023-08-01), as
+# posted by Cashfree itself to POST /webhooks/cashfree (src/ingest/gateways/cashfree.py,
+# which builds the same row from a webhook so both read codes through this file), or
 # forwarded through the neutral webhook format with "gateway": "cashfree".
 #
 #   make audit FILE=cashfree_payments.json PSP=cashfree
