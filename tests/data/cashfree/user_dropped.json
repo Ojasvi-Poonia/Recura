@@ -27,8 +27,8 @@
 "customer_details": {
   "customer_name": null,
   "customer_id": "7112AAA812234",
-  "customer_email": "test@gmail.com",
-  "customer_phone": "9611199227"
+  "customer_email": "customer@example.invalid",
+  "customer_phone": "0000000000"
 }
 },
 "event_time": "2022-05-25T14:35:38+05:30",

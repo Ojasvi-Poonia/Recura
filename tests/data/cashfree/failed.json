@@ -21,7 +21,7 @@
     "cardless_emi": {
       "channel": null,
       "provider": "flexmoney",
-      "phone": "+919611199227",
+      "phone": "+910000000000",
       "emi_details": null
     }
   },
@@ -31,7 +31,7 @@
   "customer_name": null,
   "customer_id": null,
   "customer_email": null,
-  "customer_phone": "+919611199227"
+  "customer_phone": "+910000000000"
 },
 "error_details": {
   "error_code": "TRANSACTION_DECLINED",

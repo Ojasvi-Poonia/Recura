@@ -1,7 +1,7 @@
 """Cashfree's own webhooks: its signature, its payload, one decision core.
 
 The samples under tests/data/cashfree/ are Cashfree's published 2023-08-01 payloads,
-verbatim (see the README beside them). Nothing here was verified against a live
+verbatim except for synthetic contact details (see the README beside them). Nothing here was verified against a live
 Cashfree account; only the payload shape in their docs.
 """
 
@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 import src.api.main as api
 from src.clock import IST, VirtualClock
 from src.ingest.gateways import gateways, get_gateway, secret_env
-from src.ingest.import_file import to_risk_event
+from src.ingest.import_file import ImportError_, to_risk_event
 from src.ingest.psp import load_profile, translate
 from src.ingest.webhook import Outcome
 
@@ -89,6 +89,14 @@ def test_a_timestamp_that_is_not_a_number_fails():
     assert not cashfree.verify(raw, sign_cf(raw, timestamp="yesterday"), SECRET, NOW)
 
 
+@pytest.mark.parametrize("stamp", ["١٧٤٣٦٧٢٦٠٠٠٠٠", "9" * 40])
+def test_a_timestamp_that_is_not_ascii_or_absurdly_long_fails_without_raising(stamp):
+    raw = sample("failed")
+    headers = {**sign_cf(raw), "x-webhook-timestamp": stamp}
+
+    assert cashfree.verify(raw, headers, SECRET, NOW) is False
+
+
 def test_a_stale_timestamp_fails_even_when_the_signature_is_right():
     raw = sample("failed")
     headers = sign_cf(raw)
@@ -152,6 +160,21 @@ def test_a_fractional_rupee_amount_converts_exactly(rupees, paise):
     assert Decimal(rupees) * 100 == paise
 
 
+@pytest.mark.parametrize("amount", [b"1.005", b'"1924"', b"Infinity", b"-5", b"true"])
+def test_an_amount_that_is_not_whole_paise_or_not_a_number_is_malformed(amount):
+    raw = sample("failed").replace(b'"payment_amount": 1924', b'"payment_amount": ' + amount)
+
+    assert cashfree.normalise(raw, None).outcome is Outcome.MALFORMED
+
+
+@pytest.mark.parametrize("amount", ["1.005", "Infinity", "NaN", "-1"])
+def test_an_import_refuses_an_amount_it_would_otherwise_have_to_round_or_guess(amount):
+    row = {"event_id": "pay_1", "amount": amount, "failed_at": "2026-03-10T10:00:00+05:30"}
+
+    with pytest.raises(ImportError_, match="whole number|unreadable"):
+        to_risk_event(row, "merchant_demo", True)
+
+
 def test_a_payment_in_another_currency_is_ignored_not_decided_on():
     raw = edited("failed", **{"data.payment.payment_currency": "USD"})
 
@@ -163,6 +186,24 @@ def test_a_success_is_a_stop_on_its_payment_and_its_order():
 
     assert result.outcome is Outcome.STOP and result.stop_reason == "payment_captured"
     assert set(result.correlation_keys) == {"1453002795", "order_OFR_2"}
+
+
+def test_a_success_is_dated_when_the_money_arrived_not_when_the_attempt_began():
+    raw = edited("success", event_time="2025-04-03T15:30:00+05:30",
+                 **{"data.payment.payment_time": "2025-04-03T15:00:00+05:30"})
+
+    assert cashfree.normalise(raw, None).occurred_at == datetime(2025, 4, 3, 15, 30,
+                                                                 tzinfo=IST)
+
+
+@pytest.mark.parametrize("changes", [
+    {"data.payment.payment_status": "FAILED"},
+    {"data.payment.cf_payment_id": None, "data.order.order_id": None},
+])
+def test_a_success_that_is_not_one_or_names_nothing_stops_nothing(changes):
+    result = cashfree.normalise(edited("success", **changes), None)
+
+    assert result.outcome is Outcome.MALFORMED
 
 
 def test_the_charges_webhook_and_unknown_types_are_ignored():
@@ -219,9 +260,10 @@ def post(client, raw, **extra):
 def test_a_user_dropped_payment_then_its_success_on_the_order_ends_the_episode(client):
     dropped = edited("user_dropped", **{"data.payment.payment_time":
                                         "2025-04-03T14:50:00+05:30"})
-    paid = edited("success", **{"data.order.order_id": "order_02",
-                                "data.payment.cf_payment_id": "975672266",
-                                "data.payment.payment_time": "2025-04-03T14:55:00+05:30"})
+    paid = edited("success", event_time="2025-04-03T14:56:00+05:30",
+                  **{"data.order.order_id": "order_02",
+                     "data.payment.cf_payment_id": "975672266",
+                     "data.payment.payment_time": "2025-04-03T14:55:00+05:30"})
 
     first = post(client, dropped)
     second = post(client, paid)

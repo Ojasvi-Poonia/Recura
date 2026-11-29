@@ -26,8 +26,8 @@
 "customer_details": {
   "customer_name": null,
   "customer_id": "7112AAA812234",
-  "customer_email": "test@gmail.com",
-  "customer_phone": "9908734801"
+  "customer_email": "customer@example.invalid",
+  "customer_phone": "0000000000"
 },
 "payment_gateway_details": {
   "gateway_name": "CASHFREE",

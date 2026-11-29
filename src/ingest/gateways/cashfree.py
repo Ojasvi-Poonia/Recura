@@ -65,6 +65,9 @@ IDEMPOTENCY_HEADER = "x-idempotency-header"
 
 FAILURES = frozenset({"PAYMENT_FAILED_WEBHOOK", "PAYMENT_USER_DROPPED_WEBHOOK"})
 SUCCESS = "PAYMENT_SUCCESS_WEBHOOK"
+# Milliseconds since the epoch is 13 digits until the year 2286; anything longer is not
+# a timestamp, and int() of it is not worth the work.
+MAX_TIMESTAMP_DIGITS = 16
 
 
 class CashfreeGateway:
@@ -89,7 +92,8 @@ class CashfreeGateway:
             raise TypeError("raw body must be bytes - never parse before verifying")
         given = headers.get(SIGNATURE_HEADER, "")
         stamp = headers.get(TIMESTAMP_HEADER, "")
-        if not given or not stamp.isdigit():
+        if (not given or not stamp.isascii() or not stamp.isdigit()
+                or len(stamp) > MAX_TIMESTAMP_DIGITS):
             return False
         if abs(now.timestamp() - int(stamp) / 1000) > signing.TOLERANCE_SECONDS:
             return False
@@ -114,10 +118,7 @@ class CashfreeGateway:
             return IngestResult(Outcome.MALFORMED, razorpay_event_id=delivery_id,
                                 note=f"not a Cashfree payment webhook: {exc}")
         if kind == SUCCESS:
-            return IngestResult(Outcome.STOP, stop_reason="payment_captured",
-                                razorpay_event_id=delivery_id, correlation_keys=keys,
-                                occurred_at=_time(payment, doc),
-                                note=f"money received via {kind}")
+            return _success(doc, payment, keys, delivery_id)
         return _failure(doc, data, payment, keys, delivery_id)
 
 
@@ -130,9 +131,24 @@ def _parse(raw: bytes) -> dict[str, Any]:
     return doc
 
 
-def _time(payment: dict[str, Any], doc: dict[str, Any]) -> datetime | None:
-    # The import reads payment_time, so the webhook does too; event_time is the fallback.
-    for found in (payment.get("payment_time"), doc.get("event_time")):
+def _success(doc: dict[str, Any], payment: dict[str, Any], keys: tuple[str, ...],
+             delivery_id: str | None) -> IngestResult:
+    status = str(payment.get("payment_status") or "")
+    if status != "SUCCESS" or not keys:
+        return IngestResult(Outcome.MALFORMED, razorpay_event_id=delivery_id,
+                            note=f"{SUCCESS} with payment_status {status or 'missing'} "
+                                 "or no payment or order id; nothing to stop")
+    return IngestResult(Outcome.STOP, stop_reason="payment_captured",
+                        razorpay_event_id=delivery_id, correlation_keys=keys,
+                        occurred_at=_paid_at(payment, doc),
+                        note=f"money received via {SUCCESS}")
+
+
+def _paid_at(payment: dict[str, Any], doc: dict[str, Any]) -> datetime | None:
+    # When the money arrived, not when the attempt began: payment_time is the start of
+    # the attempt (Get Payments for an Order, 2023-08-01), so it comes last.
+    for found in (payment.get("payment_completion_time"), doc.get("event_time"),
+                  payment.get("payment_time")):
         if found:
             try:
                 return _parse_time(str(found))
@@ -151,6 +167,10 @@ def _keys(order: dict[str, Any], payment: dict[str, Any]) -> tuple[str, ...]:
 
 def _failure(doc: dict[str, Any], data: dict[str, Any], payment: dict[str, Any],
              keys: tuple[str, ...], delivery_id: str | None) -> IngestResult:
+    amount = payment.get("payment_amount")
+    if isinstance(amount, bool) or not isinstance(amount, int | Decimal):
+        return IngestResult(Outcome.MALFORMED, razorpay_event_id=delivery_id,
+                            note=f"payment_amount {amount!r} is not a JSON number")
     currency = str(payment.get("payment_currency") or "").upper()
     market = get_market().currency.code
     if currency != market:

@@ -56,6 +56,9 @@ What is left:
 - **Dedicated webhook adapters** for gateways whose signing differs from the neutral
   format, so they can post directly. Cashfree is done (2026-11-30); PhonePe and Adyen's
   HMAC over named fields remain.
+- **Episode and correlation ids namespaced by gateway.** Delivery ids are; payment and
+  order ids are not, in any adapter, so the same order id from two gateways would join
+  their episodes. Harmless with one gateway per deployment; needed before several.
 - **Card and netbanking codes** for Cashfree, if it publishes them: as of 2026-11-28 its
   docs carry only the UPI table.
 - **Markets beyond India**, without which global gateways only decide on INR payments.
