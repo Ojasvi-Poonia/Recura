@@ -335,7 +335,7 @@ This is the most important module in the repo. Build it before the UI.
 
 | Metric | Treatment | Holdout |
 |---|---|---|
-| Events | 7,992 | 2,008 |
+| Events | 8,058 | 1,942 |
 | Recovery rate | — | — |
 | Recovered (₹) | — | — |
 | **Incremental recovered (₹)** | **headline** | — |

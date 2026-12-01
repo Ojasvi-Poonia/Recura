@@ -629,7 +629,7 @@ demo/                 webhook and shadow-mode scripts, Hinglish voice samples
 | [`docs/PSP_PROFILES.md`](docs/PSP_PROFILES.md) | Reading another gateway's export; adding a profile |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | What is built, what is not, and what a live pilot needs |
 
-**679 tests.** Run `make test`.
+**876 tests** as of 2026-12-01. Run `make test`.
 
 ---
 
