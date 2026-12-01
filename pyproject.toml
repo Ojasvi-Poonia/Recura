@@ -1,7 +1,7 @@
 [project]
 name = "recura"
 version = "0.1.0"
-description = "Autonomous revenue-recovery agent: EV-driven decisions under a policy contract."
+description = "Open-source decision and compliance layer for failed payments. Never sends a message or moves money."
 requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]

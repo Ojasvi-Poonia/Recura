@@ -1,9 +1,10 @@
 # Recura
 
-**An agent that decides, not a workflow that runs.** It finds revenue at risk from
-failed payments, abandoned checkouts and overdue invoices, prices every possible
-intervention in money, acts only when the arithmetic supports it, and reports what it
-recovered against a randomised control group.
+**The open-source decision and compliance layer for failed payments.** It explains each
+failure, prices every next step in money (doing nothing included), checks retries and
+customer contacts against a contract no model can change, and reports what recovery added
+against a randomised control group. It never sends a message or moves money: your system
+acts, Recura decides whether it may and keeps the record.
 
 It reads failures from Razorpay, Stripe, Cashfree, PhonePe, Juspay, Adyen, Braintree and
 Checkout.com, and from any other system through one signed format.
@@ -158,9 +159,9 @@ and how often each customer was contacted, with the breaches already found. Deta
 and the limits of the hold (one server process), are in
 [`src/policy/check.py`](src/policy/check.py).
 
-**4. A live test against a holdout is not in this repository.** Sending is simulated and a
-live Razorpay key is refused at construction. [`docs/ROADMAP.md`](docs/ROADMAP.md) lists
-what that step needs.
+**4. A live test against a holdout is not in this repository.** Recura never sends, and a
+live Razorpay key is refused at construction. A live test runs on a sender's own system
+with a reserved holdout, listed under Later in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 What a preview knows: the proposed actions in steps 1 and 2 start from priors the agent
 learned on the synthetic cohort, capped at twenty pseudo-observations
@@ -627,9 +628,9 @@ demo/                 webhook and shadow-mode scripts, Hinglish voice samples
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | Data flow, the three separated authorities, failure modes |
 | [`docs/adr/`](docs/adr/) | Decision records — why no framework, why EV over rules |
 | [`docs/PSP_PROFILES.md`](docs/PSP_PROFILES.md) | Reading another gateway's export; adding a profile |
-| [`docs/ROADMAP.md`](docs/ROADMAP.md) | What is built, what is not, and what a live pilot needs |
+| [`docs/ROADMAP.md`](docs/ROADMAP.md) | What is built, what is not, and what comes next |
 
-**679 tests.** Run `make test`.
+**876 tests** as of 2026-12-01. Run `make test`.
 
 ---
 
