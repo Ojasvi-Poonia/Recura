@@ -8,7 +8,20 @@ from itertools import pairwise
 
 import pytest
 
-from src.assignment import HOLDOUT, HOLDOUT_FRACTION, TREATMENT, assign_arm
+from src.assignment import (
+    DEFAULT_SALT,
+    DEFAULT_SALT_VERSION,
+    HOLDOUT,
+    HOLDOUT_FRACTION,
+    PUBLIC_DEFAULT,
+    SALT_ENV,
+    SALT_VERSION_ENV,
+    TREATMENT,
+    AssignmentSalt,
+    assign_arm,
+    fingerprint,
+    salt_from_env,
+)
 
 CUSTOMERS = [f"cust_{i}" for i in range(20_000)]
 
@@ -55,3 +68,49 @@ def test_similar_ids_are_not_assigned_together():
     switches = sum(a != b for a, b in pairwise(arms))
 
     assert switches > 30
+
+
+# -- the salt as configuration ------------------------------------------------------
+
+
+@pytest.mark.parametrize("env", [{}, {SALT_ENV: ""}, {SALT_ENV: "   "}])
+def test_no_configured_salt_means_the_public_default(env):
+    salt = salt_from_env(env)
+    assert salt == PUBLIC_DEFAULT
+    assert salt.is_public_default
+    assert (salt.value, salt.version) == (DEFAULT_SALT, DEFAULT_SALT_VERSION)
+
+
+def test_a_configured_salt_is_used_and_versioned_by_fingerprint():
+    salt = salt_from_env({SALT_ENV: "a-private-salt"})
+    assert salt.value == "a-private-salt"
+    assert not salt.is_public_default
+    assert salt.version == fingerprint("a-private-salt")
+    assert "a-private-salt" not in salt.version
+
+
+def test_an_operator_version_label_wins_over_the_fingerprint():
+    salt = salt_from_env({SALT_ENV: "a-private-salt", SALT_VERSION_ENV: "2026-12"})
+    assert salt.version == "2026-12"
+
+
+def test_different_salts_get_different_versions():
+    assert fingerprint("a") != fingerprint("b")
+    assert fingerprint("a") == fingerprint("a")
+
+
+@pytest.mark.parametrize("env", [
+    {SALT_VERSION_ENV: "2026-12"},                                  # version, no salt
+    {SALT_ENV: "a-private-salt", SALT_VERSION_ENV: DEFAULT_SALT_VERSION},  # borrowed name
+    {SALT_ENV: DEFAULT_SALT, SALT_VERSION_ENV: "private-v2"},       # public, relabelled
+])
+def test_a_version_that_would_misdescribe_the_salt_is_refused(env):
+    with pytest.raises(ValueError):
+        salt_from_env(env)
+
+
+def test_the_salt_value_never_appears_in_its_repr():
+    salt = AssignmentSalt.of("do-not-log-me", "v9")
+    assert "do-not-log-me" not in repr(salt)
+    assert "do-not-log-me" not in str(salt)
+    assert "v9" in repr(salt)

@@ -74,12 +74,21 @@ from sqlalchemy import (
     func,
     inspect,
     select,
+    text,
 )
 from sqlalchemy.engine import Engine
-from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 
 from src.agent import MAX_DECISIONS, RETRY_ACTIONS, Agent, is_blocked
-from src.assignment import DEFAULT_SALT, HOLDOUT, HOLDOUT_FRACTION, TREATMENT, assign_arm
+from src.assignment import (
+    HOLDOUT,
+    HOLDOUT_FRACTION,
+    PUBLIC_DEFAULT,
+    TREATMENT,
+    AssignmentSalt,
+    assign_arm,
+    salt_from_env,
+)
 from src.clock import Clock, SystemClock
 from src.ingest.audit_report import BLOCKED_LABEL, Bucket, buckets
 from src.ingest.webhook import SUCCESS_EVENTS
@@ -126,6 +135,9 @@ assignments = Table(
     Column("event_id", String(64), primary_key=True),
     Column("customer_id", String(128), nullable=False),
     Column("arm", String(16), nullable=False),
+    # Which salt made the split (src/assignment.py), never the salt itself. NULL only on
+    # rows written before versions were recorded; those are left as they were.
+    Column("salt_version", String(64), nullable=True),
 )
 
 # The next look at an episode. Done once the ledger holds an entry at that sequence;
@@ -255,17 +267,39 @@ class ShadowRecorder:
     clock: Clock = field(default_factory=SystemClock)
     agent: Agent = field(default_factory=Agent.for_preview)
     holdout_fraction: float = HOLDOUT_FRACTION
-    assignment_salt: str = DEFAULT_SALT
+    # A bare string is taken as a salt with no stated version, and gets a fingerprint.
+    assignment_salt: AssignmentSalt | str = PUBLIC_DEFAULT
     # The agent and the sequence counter are not safe to interleave, and webhooks are
     # handled on a thread pool.
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def __post_init__(self) -> None:
+        if isinstance(self.assignment_salt, str):
+            self.assignment_salt = AssignmentSalt.of(self.assignment_salt)
         metadata.create_all(self.ledger.engine)
+        _add_salt_version_column(self.ledger.engine)
+        _refuse_a_second_salt(self.ledger.engine, self.assignment_salt)
         for table in metadata.tables:
             make_append_only(self.ledger.engine, table)
         self._replay_bookings()
         self._schedule_unscheduled()
+
+    def _arm_for(self, conn, customer_id: str) -> dict:
+        """The customer's stored arm if they have one, else a fresh one from the salt.
+
+        Assignment is by customer, and a stored arm is never rewritten. The salt cannot
+        change under a database (`_refuse_a_second_salt`), but the holdout fraction can,
+        and recomputing would then move a customer already assigned.
+        """
+        stored = conn.execute(
+            select(assignments.c.arm, assignments.c.salt_version)
+            .where(assignments.c.customer_id == customer_id)
+            .order_by(assignments.c.event_id).limit(1)).first()
+        if stored is not None:
+            return {"arm": stored.arm, "salt_version": stored.salt_version}
+        return {"arm": assign_arm(customer_id, self.holdout_fraction,
+                                  self.assignment_salt.value),
+                "salt_version": self.assignment_salt.version}
 
     def _schedule_unscheduled(self) -> None:
         """Give an open episode its next look if it has none.
@@ -347,11 +381,11 @@ class ShadowRecorder:
                         {"correlation_key": key, "event_id": event.event_id}
                         for key in dict.fromkeys((event.event_id, *keys))])
                     # Stored now, before any outcome can be known. A second decision for
-                    # the same failure keeps the first assignment.
+                    # the same failure keeps the first assignment, and a customer seen
+                    # before keeps their first arm.
                     _insert_missing(conn, assignments, [{
                         "event_id": event.event_id, "customer_id": event.customer_id,
-                        "arm": assign_arm(event.customer_id, self.holdout_fraction,
-                                          self.assignment_salt)}])
+                        **self._arm_for(conn, event.customer_id)}])
                     if len(entries) >= MAX_DECISIONS:
                         # The episode has had every decision the loop allows; a further
                         # failure on it is recorded as seen, not decided again.
@@ -518,7 +552,9 @@ class ShadowRecorder:
                 .order_by(ledger_entries.c.event_id, ledger_entries.c.sequence_number)
             ).mappings().all()
             assigned = {event_id: (customer_id, arm) for event_id, customer_id, arm
-                        in conn.execute(select(assignments)).all()}
+                        in conn.execute(select(assignments.c.event_id,
+                                               assignments.c.customer_id,
+                                               assignments.c.arm)).all()}
             # One episode per event id; the latest decision is used for the summary.
             latest = {row["event_id"]: row for row in entries}
             episodes = [_Episode.from_row(row) for row in latest.values()]
@@ -646,6 +682,55 @@ def _undecided():
                 decided.c.sequence_number == follow_ups.c.sequence,
                 decided.c.arm == SHADOW_ARM)))
             .where(decided.c.entry_id.is_(None)))
+
+
+def _add_salt_version_column(engine: Engine) -> None:
+    """Give a shadow database made before salt versions existed its salt_version column.
+
+    `create_all` does not add a column to a table that is already there. Adding one is
+    not an UPDATE, so the append-only triggers allow it, and the rows already stored
+    keep NULL: what salt made them is not known, so it is not written in afterwards.
+    """
+    def has_column() -> bool:
+        with engine.connect() as conn:
+            return "salt_version" in {c["name"] for c
+                                      in inspect(conn).get_columns(assignments.name)}
+
+    if has_column():
+        return
+    try:
+        with engine.begin() as conn:
+            conn.execute(text(f"ALTER TABLE {assignments.name} "
+                              "ADD COLUMN salt_version VARCHAR(64)"))
+    except DBAPIError:
+        # Another process starting at the same moment (the server and a cron tick) may
+        # have added it first. That is the only failure tolerated.
+        if not has_column():
+            raise
+
+
+class SaltMismatchError(RuntimeError):
+    """The configured salt is not the one this database's arms were assigned with."""
+
+
+def _refuse_a_second_salt(engine: Engine, salt: AssignmentSalt) -> None:
+    """One database, one split. A salt is set before the first arm is stored.
+
+    Mixing salts would either move customers already assigned or leave the old arms in
+    place under a new name; and arms stored under the public salt may never be reused
+    for a holdout (CLAUDE.md §15). Rows from before versions were recorded (NULL) were
+    made with the public default, the only salt there was.
+    """
+    with engine.connect() as conn:
+        stored = {v or PUBLIC_DEFAULT.version for (v,) in conn.execute(
+            select(assignments.c.salt_version).distinct())}
+    others = sorted(stored - {salt.version})
+    if others:
+        raise SaltMismatchError(
+            f"this shadow database holds arms assigned under salt version(s) "
+            f"{', '.join(others)}, but the configured salt is version {salt.version}. "
+            f"A salt is set before the first arm is stored: point RECURA_SHADOW_DB at a "
+            f"new database for the new salt, or restore the old salt setting.")
 
 
 def _insert_missing(conn, table: Table, rows: list[dict]) -> None:
@@ -878,7 +963,7 @@ def main() -> None:
             ap.exit(1, f"No shadow episode for event {args.episode!r}\n")
         print(render_episode(episode))
         return
-    recorder = ShadowRecorder(Ledger(url=args.db))
+    recorder = ShadowRecorder(Ledger(url=args.db), assignment_salt=salt_from_env())
     if args.tick:
         print(f"decided {recorder.tick()} follow-ups; {recorder.pending()} still scheduled")
         return
