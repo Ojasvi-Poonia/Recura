@@ -1,22 +1,49 @@
-.venv/
-.git/
-.env
-__pycache__/
-*.py[cod]
-.pytest_cache/
-.ruff_cache/
-.coverage
-htmlcov/
-*.db
-*.sqlite3
-data/cohort.json
-data/latents.json
-data/results.json
-data/ablations.json
-data/sweep.json
-data/replay.json
-data/validity.json
-data/calibration.json
-demo/audio/
-the design spec
-BUILD_NOTES.md
+# Allowlist. Nothing enters the build context unless it is named below.
+#
+# The repo is public but a working copy is not: it can hold a real `.env` with
+# provider keys, `business/`, shadow-mode SQLite files built from a merchant's
+# webhooks, `reports/` from a merchant's export, and `.git`. A denylist leaks the
+# first file nobody thought to list. tests/test_dockerignore.py fails if anything
+# outside this list would reach `COPY . .`.
+
+*
+
+# What the Dockerfile COPYs and what `make seed`, `pytest`, `make eval`,
+# `make validate` and `make ablate` read inside the image.
+!pyproject.toml
+!README.md
+!Makefile
+!policy.yaml
+!src/
+!eval/
+!tests/
+!config/
+!fixtures/
+# Only the committed reference data, never the whole of data/: a merchant export
+# dropped there for `make import` / `make audit` must not ship.
+!data/razorpay_error_reasons.csv
+!data/stripe_decline_codes.csv
+!data/psp_codes/
+!data/samples/
+!data/calibration/
+
+# Shipped with any redistribution (Apache-2.0, section 4).
+!LICENSE
+!NOTICE
+
+# So the build-time test run can check the context it was built from.
+!.dockerignore
+
+# Re-excluded inside the allowed directories: local state and generated output.
+**/.env
+**/.env.*
+**/*.db
+**/*.db-*
+**/*.sqlite
+**/*.sqlite3
+**/*.sqlite-*
+**/*.sqlite3-*
+**/__pycache__
+**/*.py[cod]
+**/.pytest_cache
+**/*.egg-info
