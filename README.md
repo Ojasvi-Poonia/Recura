@@ -98,6 +98,13 @@ payment that arrives afterwards arrived under your existing process, so the repo
 **paid unaided** line is your real baseline: the number any recovery claim has to beat,
 measured before a single customer is treated.
 
+Each customer is also given the arm a live test would put them in, from a salted hash of
+their id. Set `RECURA_ASSIGNMENT_SALT` to a private value (and optionally
+`RECURA_ASSIGNMENT_SALT_VERSION` to name it). Each stored arm records the salt's version,
+never the salt. Without it the public default in `src/assignment.py` is used and the
+server warns at start-up: fine for shadow mode, which treats no one, but anyone could
+recompute who is held out.
+
 An episode is not one decision. Each decision schedules the next look, on the same
 spacing as the batch loop, and `make serve SHADOW=1` takes them as they come due (or run
 `make shadow-tick` from cron). An episode stops being looked at once money arrives on

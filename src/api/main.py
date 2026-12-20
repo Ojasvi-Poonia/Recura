@@ -10,7 +10,9 @@ RECURA_SHADOW_TICK_SECONDS set too, the server takes each episode's later looks 
 come due. POST /policy/check puts
 an action some other system wants to take to the same contract, and POST /policy/contacts
 records the contacts it then makes (src/policy/check.py). All of these need
-RECURA_API_KEY; with no key configured they are closed.
+RECURA_API_KEY; with no key configured they are closed. Shadow mode assigns each
+customer an arm with the salt in RECURA_ASSIGNMENT_SALT, and warns at start-up when that
+is unset and the public default is used (src/assignment.py).
 
 Secrets come from the environment, never from source (rules/common/security.md).
 """
@@ -36,6 +38,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 
 from src.agent import is_blocked
+from src.assignment import SALT_ENV, salt_from_env
 from src.clock import SystemClock
 from src.ingest.gateways import gateways, get_gateway, secret_env, secret_for
 from src.ingest.webhook import IdempotencyStore, IngestResult, Outcome
@@ -83,6 +86,21 @@ def _log(msg: str, **fields) -> None:
     log.info(msg, extra={"extra_fields": fields})
 
 
+def _check_assignment_salt() -> None:
+    """Fail on a malformed salt setting, and warn when shadow mode uses the public one.
+
+    The default salt is in the public repo, so anyone can recompute which customers it
+    holds out. Shadow mode treats no one and can live with that; anything holding out a
+    real sender's customers cannot. The warning names the variable, never a salt.
+    """
+    salt = salt_from_env()
+    if os.getenv(SHADOW_DB_ENV) and salt.is_public_default:
+        log.warning("assignment salt is the public default; set %s to a private value "
+                    "before holding out any real sender's customers", SALT_ENV,
+                    extra={"extra_fields": {"event": "public_assignment_salt",
+                                            "salt_version": salt.version}})
+
+
 def _tick_once() -> int:
     shadow = shadow_recorder()
     return shadow.tick() if shadow is not None else 0
@@ -105,6 +123,7 @@ async def _tick_forever(seconds: float) -> None:
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
+    _check_assignment_salt()
     seconds = float(os.getenv(TICK_ENV) or 0)
     task = (asyncio.create_task(_tick_forever(seconds))
             if seconds > 0 and os.getenv(SHADOW_DB_ENV) else None)
@@ -128,7 +147,8 @@ def _engine_for(url: str) -> Engine:
 
 @lru_cache(maxsize=4)
 def _recorder_for(url: str) -> ShadowRecorder:
-    return ShadowRecorder(Ledger(url=url, engine=_engine_for(url)))
+    return ShadowRecorder(Ledger(url=url, engine=_engine_for(url)),
+                          assignment_salt=salt_from_env())
 
 
 def shadow_recorder() -> ShadowRecorder | None:

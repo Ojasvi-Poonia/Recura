@@ -7,13 +7,24 @@ would be measured against it.
 """
 
 import json
+import logging
 from datetime import datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
 
 import src.api.main as api
-from src.assignment import TREATMENT, assign_arm
+from src.assignment import (
+    DEFAULT_SALT,
+    DEFAULT_SALT_VERSION,
+    SALT_ENV,
+    SALT_VERSION_ENV,
+    TREATMENT,
+    AssignmentSalt,
+    assign_arm,
+    fingerprint,
+)
 from src.clock import IST, VirtualClock
 from src.ingest.signature import expected_signature
 from src.ingest.webhook import Outcome, normalise
@@ -429,6 +440,8 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv(api.WEBHOOK_SECRET_ENV, SECRET)
     monkeypatch.setenv(api.SHADOW_DB_ENV, f"sqlite:///{tmp_path / 'api_shadow.db'}")
     monkeypatch.setenv(api.API_KEY_ENV, API_KEY)
+    monkeypatch.delenv(SALT_ENV, raising=False)
+    monkeypatch.delenv(SALT_VERSION_ENV, raising=False)
     api._recorder_for.cache_clear()
     yield TestClient(api.app)
     api._recorder_for.cache_clear()
@@ -513,3 +526,110 @@ def test_health_reports_whether_shadow_mode_is_on(client, monkeypatch):
     assert client.get("/health").json()["shadow_mode"] is True
     monkeypatch.delenv(api.SHADOW_DB_ENV)
     assert client.get("/health").json()["shadow_mode"] is False
+
+
+# -- the assignment salt ------------------------------------------------------------
+
+
+def stored_assignments(recorder):
+    with recorder.ledger.engine.begin() as conn:
+        return [dict(r) for r in conn.execute(text(
+            "SELECT * FROM shadow_assignments ORDER BY event_id")).mappings()]
+
+
+def test_each_arm_records_the_salt_version_and_never_the_salt():
+    private = ShadowRecorder(Ledger(url="sqlite://"), clock=VirtualClock(T0),
+                             assignment_salt=AssignmentSalt.of("s3cret-salt", "2026-12"))
+    customers = [f"cust_{i}" for i in range(40)]
+    for c in customers:
+        private.record(failure(f"pay_{c}", customer_id=c))
+
+    rows = stored_assignments(private)
+    assert {r["salt_version"] for r in rows} == {"2026-12"}
+    assert all("s3cret-salt" not in str(v) for r in rows for v in r.values())
+    # The arms come from the configured salt, not the public one.
+    assert [r["arm"] for r in rows] == [assign_arm(r["customer_id"], salt="s3cret-salt")
+                                        for r in rows]
+    assert [r["arm"] for r in rows] != [assign_arm(r["customer_id"]) for r in rows]
+
+
+def test_the_public_default_is_recorded_as_such(recorder):
+    recorder.record(failure("pay_1"))
+    assert stored_assignments(recorder)[0]["salt_version"] == DEFAULT_SALT_VERSION
+
+
+def test_a_bare_salt_string_is_versioned_by_its_fingerprint():
+    recorder = ShadowRecorder(Ledger(url="sqlite://"), clock=VirtualClock(T0),
+                              assignment_salt="another")
+    recorder.record(failure("pay_1"))
+    assert stored_assignments(recorder)[0]["salt_version"] == fingerprint("another")
+
+
+def test_a_database_from_before_salt_versions_gains_the_column_and_keeps_its_rows(tmp_path):
+    """Old arms keep NULL: which salt made them is not known, so it is not written in."""
+    url = f"sqlite:///{tmp_path / 'old.db'}"
+    with create_engine(url).begin() as conn:
+        conn.execute(text("CREATE TABLE shadow_assignments (event_id VARCHAR(64) PRIMARY KEY,"
+                          " customer_id VARCHAR(128) NOT NULL, arm VARCHAR(16) NOT NULL)"))
+        conn.execute(text("INSERT INTO shadow_assignments VALUES ('pay_old', 'cust_o', "
+                          "'holdout')"))
+
+    recorder = ShadowRecorder(Ledger(url=url), clock=VirtualClock(T0))
+    recorder.record(failure("pay_new"))
+
+    rows = {r["event_id"]: r for r in stored_assignments(recorder)}
+    assert rows["pay_old"]["salt_version"] is None
+    assert rows["pay_old"]["arm"] == "holdout"
+    assert rows["pay_new"]["salt_version"] == DEFAULT_SALT_VERSION
+    with pytest.raises(Exception, match="append-only"), recorder.ledger.engine.begin() as c:
+        c.execute(text("UPDATE shadow_assignments SET salt_version = 'x'"))
+    # A second start-up finds the column already there.
+    ShadowRecorder(Ledger(url=url), clock=VirtualClock(T0))
+
+
+def test_the_server_assigns_with_the_salt_from_the_environment(client, monkeypatch):
+    monkeypatch.setenv(SALT_ENV, "from-the-env")
+    monkeypatch.setenv(SALT_VERSION_ENV, "ops-1")
+    api._recorder_for.cache_clear()
+
+    salt = api.shadow_recorder().assignment_salt
+    assert (salt.value, salt.version) == ("from-the-env", "ops-1")
+
+
+class _Captured(logging.Handler):
+    def __init__(self):
+        super().__init__()
+        self.records: list[logging.LogRecord] = []
+
+    def emit(self, record):
+        self.records.append(record)
+
+
+@pytest.fixture
+def warnings_logged():
+    captured = _Captured()
+    api.log.addHandler(captured)
+    yield captured.records
+    api.log.removeHandler(captured)
+
+
+def test_start_up_warns_when_shadow_mode_uses_the_public_salt(client, warnings_logged):
+    with TestClient(api.app):    # runs the lifespan, as `make serve` does
+        pass
+    warned = [r for r in warnings_logged if r.levelno == logging.WARNING]
+    assert len(warned) == 1
+    assert SALT_ENV in warned[0].getMessage()
+    assert DEFAULT_SALT not in warned[0].getMessage()
+
+
+def test_start_up_is_quiet_with_a_private_salt(client, monkeypatch, warnings_logged):
+    monkeypatch.setenv(SALT_ENV, "private")
+    with TestClient(api.app):
+        pass
+    assert not [r for r in warnings_logged if r.levelno >= logging.WARNING]
+
+
+def test_start_up_refuses_a_version_with_no_salt(client, monkeypatch):
+    monkeypatch.setenv(SALT_VERSION_ENV, "ops-1")
+    with pytest.raises(ValueError, match=SALT_ENV), TestClient(api.app):
+        pass

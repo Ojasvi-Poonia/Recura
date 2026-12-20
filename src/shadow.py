@@ -74,12 +74,21 @@ from sqlalchemy import (
     func,
     inspect,
     select,
+    text,
 )
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError, OperationalError
 
 from src.agent import MAX_DECISIONS, RETRY_ACTIONS, Agent, is_blocked
-from src.assignment import DEFAULT_SALT, HOLDOUT, HOLDOUT_FRACTION, TREATMENT, assign_arm
+from src.assignment import (
+    HOLDOUT,
+    HOLDOUT_FRACTION,
+    PUBLIC_DEFAULT,
+    TREATMENT,
+    AssignmentSalt,
+    assign_arm,
+    salt_from_env,
+)
 from src.clock import Clock, SystemClock
 from src.ingest.audit_report import BLOCKED_LABEL, Bucket, buckets
 from src.ingest.webhook import SUCCESS_EVENTS
@@ -126,6 +135,9 @@ assignments = Table(
     Column("event_id", String(64), primary_key=True),
     Column("customer_id", String(128), nullable=False),
     Column("arm", String(16), nullable=False),
+    # Which salt made the split (src/assignment.py), never the salt itself. NULL only on
+    # rows written before versions were recorded; those are left as they were.
+    Column("salt_version", String(64), nullable=True),
 )
 
 # The next look at an episode. Done once the ledger holds an entry at that sequence;
@@ -255,13 +267,17 @@ class ShadowRecorder:
     clock: Clock = field(default_factory=SystemClock)
     agent: Agent = field(default_factory=Agent.for_preview)
     holdout_fraction: float = HOLDOUT_FRACTION
-    assignment_salt: str = DEFAULT_SALT
+    # A bare string is taken as a salt with no stated version, and gets a fingerprint.
+    assignment_salt: AssignmentSalt | str = PUBLIC_DEFAULT
     # The agent and the sequence counter are not safe to interleave, and webhooks are
     # handled on a thread pool.
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def __post_init__(self) -> None:
+        if isinstance(self.assignment_salt, str):
+            self.assignment_salt = AssignmentSalt.of(self.assignment_salt)
         metadata.create_all(self.ledger.engine)
+        _add_salt_version_column(self.ledger.engine)
         for table in metadata.tables:
             make_append_only(self.ledger.engine, table)
         self._replay_bookings()
@@ -351,7 +367,8 @@ class ShadowRecorder:
                     _insert_missing(conn, assignments, [{
                         "event_id": event.event_id, "customer_id": event.customer_id,
                         "arm": assign_arm(event.customer_id, self.holdout_fraction,
-                                          self.assignment_salt)}])
+                                          self.assignment_salt.value),
+                        "salt_version": self.assignment_salt.version}])
                     if len(entries) >= MAX_DECISIONS:
                         # The episode has had every decision the loop allows; a further
                         # failure on it is recorded as seen, not decided again.
@@ -518,7 +535,9 @@ class ShadowRecorder:
                 .order_by(ledger_entries.c.event_id, ledger_entries.c.sequence_number)
             ).mappings().all()
             assigned = {event_id: (customer_id, arm) for event_id, customer_id, arm
-                        in conn.execute(select(assignments)).all()}
+                        in conn.execute(select(assignments.c.event_id,
+                                               assignments.c.customer_id,
+                                               assignments.c.arm)).all()}
             # One episode per event id; the latest decision is used for the summary.
             latest = {row["event_id"]: row for row in entries}
             episodes = [_Episode.from_row(row) for row in latest.values()]
@@ -646,6 +665,20 @@ def _undecided():
                 decided.c.sequence_number == follow_ups.c.sequence,
                 decided.c.arm == SHADOW_ARM)))
             .where(decided.c.entry_id.is_(None)))
+
+
+def _add_salt_version_column(engine: Engine) -> None:
+    """Give a shadow database made before salt versions existed its salt_version column.
+
+    `create_all` does not add a column to a table that is already there. Adding one is
+    not an UPDATE, so the append-only triggers allow it, and the rows already stored
+    keep NULL: what salt made them is not known, so it is not written in afterwards.
+    """
+    with engine.begin() as conn:
+        columns = {c["name"] for c in inspect(conn).get_columns(assignments.name)}
+        if "salt_version" not in columns:
+            conn.execute(text(f"ALTER TABLE {assignments.name} "
+                              "ADD COLUMN salt_version VARCHAR(64)"))
 
 
 def _insert_missing(conn, table: Table, rows: list[dict]) -> None:
@@ -878,7 +911,7 @@ def main() -> None:
             ap.exit(1, f"No shadow episode for event {args.episode!r}\n")
         print(render_episode(episode))
         return
-    recorder = ShadowRecorder(Ledger(url=args.db))
+    recorder = ShadowRecorder(Ledger(url=args.db), assignment_salt=salt_from_env())
     if args.tick:
         print(f"decided {recorder.tick()} follow-ups; {recorder.pending()} still scheduled")
         return
