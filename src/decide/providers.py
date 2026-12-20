@@ -78,9 +78,12 @@ class AnthropicProvider:
 
     def _ensure(self):
         if self._client is None:
-            import anthropic
+            # Key first, SDK second: with no key the answer is "unavailable" whether or
+            # not the SDK is installed. The Docker image deliberately omits it, and
+            # importing first turned a missing key into ModuleNotFoundError there.
             if not (os.getenv("ANTHROPIC_API_KEY") or os.getenv("ANTHROPIC_AUTH_TOKEN")):
                 raise ProviderUnavailable("ANTHROPIC_API_KEY not set")
+            import anthropic
             self._client = anthropic.Anthropic()
         return self._client
 
