@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, inspect, text
 
 import src.api.main as api
 from src.assignment import (
@@ -633,3 +633,64 @@ def test_start_up_refuses_a_version_with_no_salt(client, monkeypatch):
     monkeypatch.setenv(SALT_VERSION_ENV, "ops-1")
     with pytest.raises(ValueError, match=SALT_ENV), TestClient(api.app):
         pass
+
+
+def test_a_customer_keeps_their_arm_when_the_salt_changes(tmp_path):
+    """Assignment is by customer: a new salt must not move someone already assigned."""
+    url = f"sqlite:///{tmp_path / 'shadow.db'}"
+    customers = [f"cust_{i}" for i in range(60)]
+    first = ShadowRecorder(Ledger(url=url), clock=VirtualClock(T0))
+    for c in customers:
+        first.record(failure(f"pay_a_{c}", customer_id=c))
+
+    second = ShadowRecorder(Ledger(url=url), clock=VirtualClock(T0),
+                            assignment_salt=AssignmentSalt.of("rotated", "v2"))
+    for c in customers:
+        second.record(failure(f"pay_b_{c}", customer_id=c))
+    second.record(failure("pay_new", customer_id="cust_new"))
+
+    rows = stored_assignments(second)
+    by_customer: dict[str, set] = {}
+    for r in rows:
+        by_customer.setdefault(r["customer_id"], set()).add((r["arm"], r["salt_version"]))
+    assert all(len(v) == 1 for v in by_customer.values())
+    assert by_customer["cust_0"] == {(assign_arm("cust_0"), DEFAULT_SALT_VERSION)}
+    # Only a customer never seen before is assigned with the new salt.
+    assert by_customer["cust_new"] == {(assign_arm("cust_new", salt="rotated"), "v2")}
+    # The rotated salt would have moved some of them; it did not.
+    assert any(assign_arm(c, salt="rotated") != assign_arm(c) for c in customers)
+
+
+def test_two_processes_upgrading_one_database_do_not_crash(tmp_path):
+    """The server and a cron tick can start together on a database from before versions."""
+    from sqlalchemy import event
+
+    from src.shadow import _add_salt_version_column
+
+    url = f"sqlite:///{tmp_path / 'old.db'}"
+    with create_engine(url).begin() as conn:
+        conn.execute(text("CREATE TABLE shadow_assignments (event_id VARCHAR(64) PRIMARY KEY,"
+                          " customer_id VARCHAR(128) NOT NULL, arm VARCHAR(16) NOT NULL)"))
+    engine = create_engine(url)
+
+    @event.listens_for(engine, "before_cursor_execute")
+    def the_other_process_wins(conn, cursor, statement, *args):
+        if statement.startswith("ALTER TABLE"):
+            with create_engine(url).begin() as other:
+                other.execute(text("ALTER TABLE shadow_assignments "
+                                   "ADD COLUMN salt_version VARCHAR(64)"))
+
+    _add_salt_version_column(engine)    # loses the race, and carries on
+
+    with create_engine(url).connect() as conn:
+        columns = {c["name"] for c in inspect(conn).get_columns("shadow_assignments")}
+    assert "salt_version" in columns
+
+
+def test_the_salt_setting_is_not_read_without_shadow_mode(client, monkeypatch):
+    """A server that only answers /policy/check assigns no one; a stray salt setting
+    must not stop it from starting."""
+    monkeypatch.delenv(api.SHADOW_DB_ENV)
+    monkeypatch.setenv(SALT_VERSION_ENV, "ops-1")
+    with TestClient(api.app) as started:
+        assert started.get("/health").status_code == 200

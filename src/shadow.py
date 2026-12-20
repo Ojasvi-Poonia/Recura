@@ -77,7 +77,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.engine import Engine
-from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 
 from src.agent import MAX_DECISIONS, RETRY_ACTIONS, Agent, is_blocked
 from src.assignment import (
@@ -283,6 +283,23 @@ class ShadowRecorder:
         self._replay_bookings()
         self._schedule_unscheduled()
 
+    def _arm_for(self, conn, customer_id: str) -> dict:
+        """The customer's stored arm if they have one, else a fresh one from the salt.
+
+        Assignment is by customer. Recomputing it from a salt that changed between two
+        failures would put one customer in both arms, so the first stored arm wins and
+        keeps the version of the salt that made it.
+        """
+        stored = conn.execute(
+            select(assignments.c.arm, assignments.c.salt_version)
+            .where(assignments.c.customer_id == customer_id)
+            .order_by(assignments.c.event_id).limit(1)).first()
+        if stored is not None:
+            return {"arm": stored.arm, "salt_version": stored.salt_version}
+        return {"arm": assign_arm(customer_id, self.holdout_fraction,
+                                  self.assignment_salt.value),
+                "salt_version": self.assignment_salt.version}
+
     def _schedule_unscheduled(self) -> None:
         """Give an open episode its next look if it has none.
 
@@ -363,12 +380,11 @@ class ShadowRecorder:
                         {"correlation_key": key, "event_id": event.event_id}
                         for key in dict.fromkeys((event.event_id, *keys))])
                     # Stored now, before any outcome can be known. A second decision for
-                    # the same failure keeps the first assignment.
+                    # the same failure keeps the first assignment, and a customer seen
+                    # before keeps their first arm, even if the salt has since changed.
                     _insert_missing(conn, assignments, [{
                         "event_id": event.event_id, "customer_id": event.customer_id,
-                        "arm": assign_arm(event.customer_id, self.holdout_fraction,
-                                          self.assignment_salt.value),
-                        "salt_version": self.assignment_salt.version}])
+                        **self._arm_for(conn, event.customer_id)}])
                     if len(entries) >= MAX_DECISIONS:
                         # The episode has had every decision the loop allows; a further
                         # failure on it is recorded as seen, not decided again.
@@ -674,11 +690,22 @@ def _add_salt_version_column(engine: Engine) -> None:
     not an UPDATE, so the append-only triggers allow it, and the rows already stored
     keep NULL: what salt made them is not known, so it is not written in afterwards.
     """
-    with engine.begin() as conn:
-        columns = {c["name"] for c in inspect(conn).get_columns(assignments.name)}
-        if "salt_version" not in columns:
+    def has_column() -> bool:
+        with engine.connect() as conn:
+            return "salt_version" in {c["name"] for c
+                                      in inspect(conn).get_columns(assignments.name)}
+
+    if has_column():
+        return
+    try:
+        with engine.begin() as conn:
             conn.execute(text(f"ALTER TABLE {assignments.name} "
                               "ADD COLUMN salt_version VARCHAR(64)"))
+    except DBAPIError:
+        # Another process starting at the same moment (the server and a cron tick) may
+        # have added it first. That is the only failure tolerated.
+        if not has_column():
+            raise
 
 
 def _insert_missing(conn, table: Table, rows: list[dict]) -> None:

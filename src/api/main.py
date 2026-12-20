@@ -92,9 +92,12 @@ def _check_assignment_salt() -> None:
     The default salt is in the public repo, so anyone can recompute which customers it
     holds out. Shadow mode treats no one and can live with that; anything holding out a
     real sender's customers cannot. The warning names the variable, never a salt.
+    Without shadow mode nothing is assigned, so the setting is not read at all.
     """
+    if not os.getenv(SHADOW_DB_ENV):
+        return
     salt = salt_from_env()
-    if os.getenv(SHADOW_DB_ENV) and salt.is_public_default:
+    if salt.is_public_default:
         log.warning("assignment salt is the public default; set %s to a private value "
                     "before holding out any real sender's customers", SALT_ENV,
                     extra={"extra_fields": {"event": "public_assignment_salt",
