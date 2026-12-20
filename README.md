@@ -104,7 +104,8 @@ their id. Set `RECURA_ASSIGNMENT_SALT` to a private value (and optionally
 `RECURA_ASSIGNMENT_SALT_VERSION` to name it). Each stored arm records the salt's version,
 never the salt. Without it the public default in `src/assignment.py` is used and the
 server warns at start-up: fine for shadow mode, which treats no one, but anyone could
-recompute who is held out.
+recompute who is held out. Set the salt before the first arm is stored: a shadow database
+refuses to start under a different salt, so a new salt needs a new database.
 
 An episode is not one decision. Each decision schedules the next look, on the same
 spacing as the batch loop, and `make serve SHADOW=1` takes them as they come due (or run

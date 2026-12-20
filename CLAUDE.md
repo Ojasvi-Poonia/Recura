@@ -550,7 +550,9 @@ benchmark number: `make eval` output must stay byte-identical.
   arrival. Never assign by event, never from random state, and never rewrite a stored arm.
   The default salt is public. Anything that holds out a third party's customers must use a
   secret per-deployment salt, set before the first arm is stored; arms stored under the
-  public salt are never reused for a holdout. There is no setting for it yet (ROADMAP).
+  public salt are never reused for a holdout. Set it in `RECURA_ASSIGNMENT_SALT`; each
+  arm stores the salt's version, never the salt, and a shadow database refuses to start
+  under a salt other than the one its arms were stored with.
 - **Contract check** — `POST /policy/check` (`src/policy/check.py`) puts another system's
   proposed action to `evaluate()` and logs it. No model on this path, ever. Contact
   history is the stricter of the caller's report and the confirmed-contact record

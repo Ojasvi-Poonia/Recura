@@ -278,6 +278,7 @@ class ShadowRecorder:
             self.assignment_salt = AssignmentSalt.of(self.assignment_salt)
         metadata.create_all(self.ledger.engine)
         _add_salt_version_column(self.ledger.engine)
+        _refuse_a_second_salt(self.ledger.engine, self.assignment_salt)
         for table in metadata.tables:
             make_append_only(self.ledger.engine, table)
         self._replay_bookings()
@@ -286,9 +287,9 @@ class ShadowRecorder:
     def _arm_for(self, conn, customer_id: str) -> dict:
         """The customer's stored arm if they have one, else a fresh one from the salt.
 
-        Assignment is by customer. Recomputing it from a salt that changed between two
-        failures would put one customer in both arms, so the first stored arm wins and
-        keeps the version of the salt that made it.
+        Assignment is by customer, and a stored arm is never rewritten. The salt cannot
+        change under a database (`_refuse_a_second_salt`), but the holdout fraction can,
+        and recomputing would then move a customer already assigned.
         """
         stored = conn.execute(
             select(assignments.c.arm, assignments.c.salt_version)
@@ -381,7 +382,7 @@ class ShadowRecorder:
                         for key in dict.fromkeys((event.event_id, *keys))])
                     # Stored now, before any outcome can be known. A second decision for
                     # the same failure keeps the first assignment, and a customer seen
-                    # before keeps their first arm, even if the salt has since changed.
+                    # before keeps their first arm.
                     _insert_missing(conn, assignments, [{
                         "event_id": event.event_id, "customer_id": event.customer_id,
                         **self._arm_for(conn, event.customer_id)}])
@@ -706,6 +707,30 @@ def _add_salt_version_column(engine: Engine) -> None:
         # have added it first. That is the only failure tolerated.
         if not has_column():
             raise
+
+
+class SaltMismatchError(RuntimeError):
+    """The configured salt is not the one this database's arms were assigned with."""
+
+
+def _refuse_a_second_salt(engine: Engine, salt: AssignmentSalt) -> None:
+    """One database, one split. A salt is set before the first arm is stored.
+
+    Mixing salts would either move customers already assigned or leave the old arms in
+    place under a new name; and arms stored under the public salt may never be reused
+    for a holdout (CLAUDE.md §15). Rows from before versions were recorded (NULL) were
+    made with the public default, the only salt there was.
+    """
+    with engine.connect() as conn:
+        stored = {v or PUBLIC_DEFAULT.version for (v,) in conn.execute(
+            select(assignments.c.salt_version).distinct())}
+    others = sorted(stored - {salt.version})
+    if others:
+        raise SaltMismatchError(
+            f"this shadow database holds arms assigned under salt version(s) "
+            f"{', '.join(others)}, but the configured salt is version {salt.version}. "
+            f"A salt is set before the first arm is stored: point RECURA_SHADOW_DB at a "
+            f"new database for the new salt, or restore the old salt setting.")
 
 
 def _insert_missing(conn, table: Table, rows: list[dict]) -> None:

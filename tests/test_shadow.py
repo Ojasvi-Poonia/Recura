@@ -300,7 +300,7 @@ def test_an_assignment_once_made_is_not_rewritten_by_a_later_configuration(tmp_p
     before = arm_counts(ShadowRecorder(Ledger(url=url), clock=VirtualClock(T0)).summary())
 
     everyone_held_out = ShadowRecorder(Ledger(url=url), clock=VirtualClock(T0),
-                                       holdout_fraction=1.0, assignment_salt="another")
+                                       holdout_fraction=1.0)
     everyone_held_out.record(failure("pay_1"))
 
     after = arm_counts(everyone_held_out.summary())
@@ -635,30 +635,61 @@ def test_start_up_refuses_a_version_with_no_salt(client, monkeypatch):
         pass
 
 
-def test_a_customer_keeps_their_arm_when_the_salt_changes(tmp_path):
-    """Assignment is by customer: a new salt must not move someone already assigned."""
+def test_a_customer_keeps_their_arm_when_the_holdout_fraction_changes(tmp_path):
+    """Assignment is by customer: a later failure must not move someone already assigned."""
     url = f"sqlite:///{tmp_path / 'shadow.db'}"
     customers = [f"cust_{i}" for i in range(60)]
     first = ShadowRecorder(Ledger(url=url), clock=VirtualClock(T0))
     for c in customers:
         first.record(failure(f"pay_a_{c}", customer_id=c))
 
-    second = ShadowRecorder(Ledger(url=url), clock=VirtualClock(T0),
-                            assignment_salt=AssignmentSalt.of("rotated", "v2"))
+    everyone_held_out = ShadowRecorder(Ledger(url=url), clock=VirtualClock(T0),
+                                       holdout_fraction=1.0)
     for c in customers:
-        second.record(failure(f"pay_b_{c}", customer_id=c))
-    second.record(failure("pay_new", customer_id="cust_new"))
+        everyone_held_out.record(failure(f"pay_b_{c}", customer_id=c))
+    everyone_held_out.record(failure("pay_new", customer_id="cust_new"))
 
-    rows = stored_assignments(second)
-    by_customer: dict[str, set] = {}
-    for r in rows:
-        by_customer.setdefault(r["customer_id"], set()).add((r["arm"], r["salt_version"]))
-    assert all(len(v) == 1 for v in by_customer.values())
-    assert by_customer["cust_0"] == {(assign_arm("cust_0"), DEFAULT_SALT_VERSION)}
-    # Only a customer never seen before is assigned with the new salt.
-    assert by_customer["cust_new"] == {(assign_arm("cust_new", salt="rotated"), "v2")}
-    # The rotated salt would have moved some of them; it did not.
-    assert any(assign_arm(c, salt="rotated") != assign_arm(c) for c in customers)
+    arms: dict[str, set] = {}
+    for r in stored_assignments(everyone_held_out):
+        arms.setdefault(r["customer_id"], set()).add(r["arm"])
+    assert all(arms[c] == {assign_arm(c)} for c in customers)
+    assert any(assign_arm(c) == TREATMENT for c in customers)   # they could have moved
+    assert arms["cust_new"] == {"holdout"}
+
+
+@pytest.mark.parametrize("stored, configured", [
+    (None, AssignmentSalt.of("private", "v1")),             # public arms, then a secret
+    (AssignmentSalt.of("private", "v1"), None),             # a secret, then the default
+    (AssignmentSalt.of("private", "v1"), AssignmentSalt.of("rotated", "v2")),
+])
+def test_a_database_refuses_a_second_salt(tmp_path, stored, configured):
+    """Public arms are never reused for a holdout, and a split never changes salt midway."""
+    from src.assignment import PUBLIC_DEFAULT
+    from src.shadow import SaltMismatchError
+
+    url = f"sqlite:///{tmp_path / 'shadow.db'}"
+    ShadowRecorder(Ledger(url=url), clock=VirtualClock(T0),
+                   assignment_salt=stored or PUBLIC_DEFAULT).record(failure("pay_1"))
+
+    with pytest.raises(SaltMismatchError, match="new database"):
+        ShadowRecorder(Ledger(url=url), clock=VirtualClock(T0),
+                       assignment_salt=configured or PUBLIC_DEFAULT)
+    # The same salt again is fine.
+    ShadowRecorder(Ledger(url=url), clock=VirtualClock(T0),
+                   assignment_salt=stored or PUBLIC_DEFAULT)
+
+
+def test_arms_from_before_versions_count_as_public(tmp_path):
+    from src.shadow import SaltMismatchError
+
+    url = f"sqlite:///{tmp_path / 'old.db'}"
+    with create_engine(url).begin() as conn:
+        conn.execute(text("CREATE TABLE shadow_assignments (event_id VARCHAR(64) PRIMARY KEY,"
+                          " customer_id VARCHAR(128) NOT NULL, arm VARCHAR(16) NOT NULL)"))
+        conn.execute(text("INSERT INTO shadow_assignments VALUES ('p', 'c', 'holdout')"))
+    with pytest.raises(SaltMismatchError):
+        ShadowRecorder(Ledger(url=url), clock=VirtualClock(T0), assignment_salt="private")
+    ShadowRecorder(Ledger(url=url), clock=VirtualClock(T0))
 
 
 def test_two_processes_upgrading_one_database_do_not_crash(tmp_path):
