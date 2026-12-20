@@ -30,7 +30,7 @@ in this repository sends a message or moves money.
 | Recovered | ₹2,37,97,782 | ₹54,64,895 |
 | Intervention cost | ₹2,35,648 | ₹0 |
 | Contacts per event | 0.22 | 0 |
-| Messages actually sent | 281 | 0 |
+| Messages sent (simulated) | 281 | 0 |
 | Promises to pay broken | 19 | — |
 | Actions blocked by policy | 6,249 | — |
 | Refused, EV < 0 | 3,626 | — |

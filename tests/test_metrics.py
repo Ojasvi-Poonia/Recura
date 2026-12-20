@@ -191,3 +191,27 @@ def test_a_validity_check_result_is_json_serializable():
     check = Check("n", "q", np.float64(1.0) <= np.float64(2.0), "d")
     assert check.passed is True, "np.bool_ was not coerced to a Python bool"
     assert json.dumps({"passed": check.passed})
+
+
+def test_sent_messages_are_labelled_as_simulated(capsys):
+    """Nothing is ever sent (CLAUDE.md §2), so the table must not say it was.
+
+    "Messages actually sent" read as a claim of real delivery. The count is of messages
+    the system composed and logged; the label says so, and the docs repeat the table.
+    """
+    from pathlib import Path
+
+    from eval.run_batch import RunConfig, report, run
+
+    config = RunConfig(label="label")
+    comparison, agent = run(config, quiet=True)
+    report(config, comparison, agent)
+    printed = capsys.readouterr().out
+
+    assert "Messages sent (simulated)" in printed
+    assert "actually sent" not in printed
+    root = Path(__file__).resolve().parents[1]
+    for doc in ("README.md", "RESULTS.md"):
+        text = (root / doc).read_text()
+        assert "| Messages sent (simulated) |" in text, doc
+        assert "Messages actually sent" not in text, doc

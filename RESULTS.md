@@ -19,7 +19,7 @@ Parameter provenance: [`eval/CALIBRATION.md`](eval/CALIBRATION.md).
 | Recovered | ₹2,37,97,782 | ₹54,64,895 |
 | Intervention cost | ₹2,35,648 | ₹0 |
 | Contacts per event | 0.22 | 0.00 |
-| Messages actually sent | 281 | 0 |
+| Messages sent (simulated) | 281 | 0 |
 | Actions blocked by policy | 6,249 | — |
 | Refused (EV < 0) | 3,626 | — |
 | Escalated to human | 1,502 | — |
