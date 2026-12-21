@@ -1,0 +1,170 @@
+# Plan: ready for shadow-mode pilots, then the agent gate and signed receipts
+
+Started 2026-12-21. An engineering plan any agent (Claude, Codex, a person) can pick up:
+each step says what to build, where, how to prove it, and what must not move. Read
+`CLAUDE.md` first; where this plan and `CLAUDE.md` disagree, `CLAUDE.md` wins.
+
+Status is kept in the checkbox on each step. Tick it in the same commit that finishes the
+step, and add the commit or PR beside it.
+
+## Ground rules for every step
+
+- `make eval` output stays byte-identical. Check it the same way every time:
+  `make seed && make eval > /tmp/before.txt` on `main`, then the same on your branch, then
+  `diff /tmp/before.txt /tmp/after.txt` must print nothing.
+- One reviewable commit per step, with tests. `make test` passes (it needs `make seed`
+  first, or one test fails with "cohort not found").
+- Do not fix unrelated pre-existing ruff errors (about 80 on `main`). Lint only the lines
+  you touch.
+- Never commit anything from `business/`; no pricing, outreach or commercial plans in the
+  repo. This file is an engineering plan only.
+- The repository allows merge commits only (squash merge is refused).
+- Regulatory facts are transcribed from the primary source with the date read, never
+  recalled. The sources already read for this plan are listed at the end.
+
+## Part 1: pilot readiness (the roadmap's "Next" items)
+
+### 1.1 Security policy and data-handling note
+- [x] `SECURITY.md` (private reporting, severity ranking, operator checklist) and
+  `docs/DATA_HANDLING.md` (what is kept, where, outbound calls, pseudonymising ids,
+  retention under insert-only tables). PR #14.
+
+### 1.2 Pinned benchmark contract and rule provenance
+The benchmark must not move when the live contract follows the law.
+- [ ] Copy today's `policy.yaml` to `config/benchmark_policy.yaml`, frozen, with a header
+  saying so. `src/policy/engine.py` gains `BENCHMARK_POLICY_PATH` and
+  `load_benchmark_policy()`.
+- [ ] `eval/run_batch.py` (`RunConfig.policy=None`), `eval/replay.py` and
+  `eval/validate.py` read the benchmark contract, not `policy.yaml`.
+- [ ] A rule can declare the policy key it needs (`@rule(id, needs=("retry", "upi_autopay"))`).
+  `evaluate()` skips a rule whose key is absent from the contract it was given, and
+  `rule_ids(policy)` lists only the rules that contract contains. `run_batch` lists the
+  benchmark contract's rules, so "Not triggered by this cohort (7 of 20)" does not change.
+- [ ] `policy.yaml` gains a `provenance:` block: for every rule id, `kind`
+  (`regulatory`, `operational`, `merchant`); a regulatory rule also gives `source`,
+  `url`, `clause`, `quote`, `issued`, `effective`, `checked`, `binds`. A test fails on a
+  rule with no entry or a regulatory entry with a missing field. (`provenance` is
+  informational, so add it to `INFORMATIONAL_TERMS` in `tests/test_policy.py`.)
+- Not in this step: honouring effective dates in the engine. Listed under "Later".
+
+### 1.3 NPCI UPI AutoPay rules
+Source: NPCI UPI Consolidated Circular NPCI/UPI/CC/01 v1.0, 18 September 2026, §12.8
+row 5 ("Maximum of 1 attempt and 3 retries per mandate (per sequence number)"; "To be
+initiated in non-peak hours"; "Initiator PSPs to ensure ... moderated TPS"), and
+Annexure A: peak hours "currently observed between 10:00 hours to 13:00 hours and from
+17:00 hours to 21:30 hours". The clause names the initiating PSP, so reasons say the
+rule defers or explains; they do not blame the merchant.
+- [ ] `EpisodeState.method` (default `None`); the agent fills it from `event.method`, the
+  check from a new optional `ProposedAction.method`.
+- [ ] `retry.upi_autopay` in `policy.yaml`: `peak_hours` (the two windows, IST) and
+  `max_attempts_per_sequence: 4`. Applies to retries on `source_type == "mandate"` with
+  `method == "upi"`.
+- [ ] Rule `retry.upi_autopay_off_peak` (modifying + blocking): a scheduled retry inside a
+  peak window is moved to the window's end; `RETRY_NOW` inside one is blocked.
+- [ ] Rule `retry.upi_autopay_max_per_sequence`: blocks at 4 attempts this cycle. The
+  existing cycle cap of 2 is stricter, so the test raises the cap to 5 to make it fire.
+- [ ] Tests: blocks, shifts, passes outside peak, ignores cards and non-mandates, absent
+  from the benchmark contract.
+
+### 1.4 TRAI 90-day bar on re-seeking consent
+Source: TCCCPR (Second Amendment) Regulations, 2025, notified 12 February 2025,
+Schedule-I item 4(2)(g), inserted by regulation 17(c)(ii): "the Sender shall be allowed
+to re-acquire consent of such customer only after ninety (90) days". Regulation 17 takes
+effect sixty days after Gazette publication.
+- [ ] A consent request is a check-only proposal: `ProposedAction.purpose:
+  "recovery" | "consent_request"` (default `recovery`), valid only with `NUDGE`. The loop
+  never proposes one, so the benchmark and its priors cannot move.
+- [ ] `EpisodeState.opted_out_at` and `CustomerState.opted_out_at`.
+- [ ] `contact.reconsent_after_opt_out_days: 90`. Rule blocks a consent request when the
+  customer opted out less than 90 days ago, and when they opted out at an unknown time
+  ("cannot check" is a block, never an allow). `episode.stop_on_opt_out` and
+  `contact.require_consent` do not apply to a consent request; this rule governs it.
+- [ ] Tests: blocks at day 89, passes at day 90, blocks with no date.
+
+### 1.5 RBI 2026 recovery directions on the contact window
+Source: Reserve Bank of India (Commercial Banks - Responsible Business Conduct) Fourth
+Amendment Directions, 2026, RBI/2026-27/223, 6 August 2026, in force 1 January 2027:
+para 454Y(4) "An employee / recovery agent shall contact / visit the borrower / guarantor
+only between 08:00 hours and 19:00 hours"; 454Z(4) excessive or out-of-hours calling or
+messaging is a harsh practice; 454P call records kept six months. NBFCs: RBI/2026-27/230,
+paras 100Y(4), 100Z(4), 100P, 100Y(8).
+- [ ] `policy.yaml` quiet-hours comment and its provenance entry cite these with the
+  effective date; the 2022 text is marked "not re-read". `binds: lender` and a note that
+  coverage of automated nudges is unsettled.
+- [ ] Remove the TRAI 09:00-21:00 citation from the quiet-hours comment (`CLAUDE.md` §6,
+  finding 7): the 19:00 bound rests on RBI alone.
+- [ ] Do not add email to `require_registered_template` until 100Y(8) is transcribed
+  verbatim; record that as an open item.
+
+### 1.6 Operator records
+- [ ] Insert-only tables (with `make_append_only`) in `src/policy/records.py`:
+  `consent_records` (customer, channel, given/withdrawn, at), `opt_out_records`
+  (customer, at; a later consent is a new row), `debit_attempts` (customer, mandate,
+  sequence, at), `pre_debit_notices` (customer, mandate, at).
+- [ ] Routes, all behind `RECURA_API_KEY`: `POST /records/consent`,
+  `POST /records/opt-out`, `POST /records/debit-attempts`, `POST /records/pre-debit-notices`.
+- [ ] The gate counts its own allowed actions, spend and escalations per day from
+  `policy_checks`.
+- [ ] `check()` merges record and caller field by field, stricter wins: consent is the
+  intersection (no consent row means no consent when records are kept), opt-out is OR,
+  `opted_out_at` the latest, attempts the max, pre-debit notice the latest that both
+  agree on (the record's when the caller's is later), daily counters the max.
+- [ ] `docs/DATA_HANDLING.md` lists every `CustomerState` field with its source: record,
+  gate count, or caller.
+- [ ] Property test: for any record and any caller report, a verdict with records is never
+  more permissive than the record alone.
+
+### 1.7 Installable package and `recura` command
+- [ ] Package data (`policy.yaml`, `config/`, `data/` files the runtime reads) ships in
+  the wheel and loads through `importlib.resources`; a source checkout still works.
+- [ ] Importing the package reads no `.env` and changes no environment variable (move the
+  `.env` load to the entry points that need it). `tzdata` becomes a dependency.
+- [ ] `[project.scripts] recura = "src.cli:main"` with `classify`, `check`, `audit`,
+  `rules status` and `serve`, each with `--json`. `recura check` takes no consent,
+  opt-out, attempt, pre-debit or status arguments until it reads operator records; those
+  rules answer "cannot check". `--help` says v0.x interfaces are unstable until 1.0.
+- [ ] CI job: build the wheel, install it in a fresh venv on Linux, macOS and Windows,
+  run `recura classify` on a sample, and fail if install to first verdict takes over two
+  minutes. `make eval` stays a source-checkout command.
+
+## Part 2: the gate for AI payment agents (MCP server)
+
+Gateways are shipping recovery agents. An agent that wants to retry or contact a customer
+should have to ask a neutral checker first, and the checker must not take facts from the
+agent.
+- [ ] `src/mcp_server.py`, started by `recura mcp` (stdio). Tools:
+  `classify_failure(gateway, code, ...)`, `check_action(proposal)`,
+  `preview_decision(gateway, code, amount_paise, method, bank, source_type)`.
+- [ ] `check_action` accepts the proposal only: event, customer id, action, channel,
+  template, time, amount, source type, method. Never consent, opt-out, attempts or
+  counters. Customer state comes from operator records, or is unknown; a rule whose
+  facts are unknown answers "cannot check", and a test proves a missing fact never yields
+  `allowed: true`.
+- [ ] No tool returns the contract itself; reasons name the rule. The server's
+  instructions say v0.x is unstable until 1.0 and that Recura never sends or moves money.
+- [ ] `tests/test_invariants.py` AST check covers the MCP module: it imports nothing that
+  sends, retries, switches or captures.
+- [ ] A `.mcp.json` example and a README section.
+
+## Part 3: tamper-evident signed receipts
+
+Every verdict should be provable later without trusting the operator.
+- [ ] Each check and contact row gets a receipt: `sha256(prev_hash || canonical_json(row))`
+  per customer, stored in an insert-only `receipts` table. Only hashes, never the row.
+- [ ] Periodically (and on demand) a root over all chain heads is signed with an Ed25519
+  key the operator holds (`RECURA_RECEIPT_KEY`), and stored with its time.
+- [ ] `recura verify --db ... --pubkey ...` recomputes every chain offline and checks the
+  signed roots; any edited, dropped or reordered row fails with its position.
+- [ ] Anchoring a root outside the operator (for example a public git commit or a
+  timestamping service) is documented as an operator choice; nothing is sent by default.
+- [ ] An ADR explaining the design and what it does and does not prove.
+
+## Later (not in this plan)
+- Engine honours rules' effective dates.
+- Email under the registered-template rule for NBFCs, once 100Y(8) is transcribed.
+- Postgres and a multi-worker gate; gate service image; power table; Claude Code plugin.
+
+## Sources read for this plan (2026-12-21)
+- NPCI UPI Consolidated Circular v1.0: https://www.npci.org.in/uploads/UPI_Consolidated_Circular_f9c023a0ef.pdf
+- RBI/2026-27/223: https://www.rbi.org.in/Scripts/NotificationUser.aspx?Id=13665&Mode=0
+- TRAI TCCCPR Second Amendment, 2025: https://trai.gov.in/sites/default/files/2025-02/Regulation_12022025.pdf
