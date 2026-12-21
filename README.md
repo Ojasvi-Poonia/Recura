@@ -637,6 +637,8 @@ demo/                 webhook and shadow-mode scripts, Hinglish voice samples
 | [`docs/adr/`](docs/adr/) | Decision records — why no framework, why EV over rules |
 | [`docs/PSP_PROFILES.md`](docs/PSP_PROFILES.md) | Reading another gateway's export; adding a profile |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | What is built, what is not, and what comes next |
+| [`docs/DATA_HANDLING.md`](docs/DATA_HANDLING.md) | What a deployment stores, where, and what never leaves the machine |
+| [`SECURITY.md`](SECURITY.md) | How to report a vulnerability, and what counts as one |
 
 **876 tests** as of 2026-12-01. Run `make test`.
 
