@@ -51,6 +51,21 @@ The benchmark below is synthetic, and there is a limit to what synthetic data ca
 So the repo also reads yours. Each step asks for a little more trust than the last,
 and none of them contacts a customer.
 
+**0. Or install the command.** No clone needed. Not on PyPI yet, so install from GitHub:
+
+```bash
+pip install "recura @ git+https://github.com/Ojasvi-Poonia/Recura"
+recura classify --gateway stripe --code insufficient_funds
+recura check --action RETRY_NOW --source mandate --method upi --amount 49900
+recura rules status          # every rule, its kind and its citation
+recura audit charges.json --psp stripe
+```
+
+`recura check` takes the proposed action only, never facts about the customer. With
+`--db` it reads the operator's records (consent, opt-out, debit attempts, pre-debit
+notices); every rule whose facts nobody recorded answers **cannot check** (exit 3),
+which is never an allowance. v0.x interfaces are unstable until 1.0.
+
 **1. Audit an export.** No integration, no keys.
 
 ```bash

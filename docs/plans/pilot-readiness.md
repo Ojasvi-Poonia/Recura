@@ -122,17 +122,24 @@ paras 100Y(4), 100Z(4), 100P, 100Y(8).
   mode's previews do not read these records yet.
 
 ### 1.7 Installable package and `recura` command
-- [ ] Package data (`policy.yaml`, `config/`, `data/` files the runtime reads) ships in
+- [x] Package data (`policy.yaml`, `config/`, `data/` files the runtime reads) ships in
   the wheel and loads through `importlib.resources`; a source checkout still works.
-- [ ] Importing the package reads no `.env` and changes no environment variable (move the
+- [x] Importing the package reads no `.env` and changes no environment variable (move the
   `.env` load to the entry points that need it). `tzdata` becomes a dependency.
-- [ ] `[project.scripts] recura = "src.cli:main"` with `classify`, `check`, `audit`,
+- [x] `[project.scripts] recura = "src.cli:main"` with `classify`, `check`, `audit`,
   `rules status` and `serve`, each with `--json`. `recura check` takes no consent,
   opt-out, attempt, pre-debit or status arguments until it reads operator records; those
   rules answer "cannot check". `--help` says v0.x interfaces are unstable until 1.0.
-- [ ] CI job: build the wheel, install it in a fresh venv on Linux, macOS and Windows,
+- [x] CI job: build the wheel, install it in a fresh venv on Linux, macOS and Windows,
   run `recura classify` on a sample, and fail if install to first verdict takes over two
   minutes. `make eval` stays a source-checkout command.
+  Notes from building it: the code stays in `src/` (CLAUDE.md section 10) and every
+  import inside it is relative, so it imports as `src` from a checkout and as `recura`
+  from the wheel (`setup.py` maps the name and bundles the data). `recura check` returns
+  `allowed`, `blocked` or `cannot_check` (`src/policy/unknowns.py`); a rule whose fact has
+  no record is listed as unchecked, never allowed. `contact-audit` is not built yet: it
+  is the roadmap's "Contact audit from a sender's own log" item. Publishing to PyPI is
+  the "Release v0.2.0" item and needs the owner to set up trusted publishing.
 
 ## Part 2: the gate for AI payment agents (MCP server)
 

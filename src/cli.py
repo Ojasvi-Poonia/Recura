@@ -1,0 +1,239 @@
+"""The `recura` command.
+
+    recura classify --gateway razorpay --code BAD_REQUEST_ERROR --reason insufficient_funds
+    recura check --action NUDGE --channel sms --template tpl_funds_01 --amount 49900 ...
+    recura rules status
+    recura audit failures.csv [--psp stripe] [--major] [--out report.html]
+    recura serve [--port 8000]
+    recura mcp
+
+Every command takes --json. Nothing here sends a message or moves money.
+
+`recura check` takes the proposal only. It accepts no consent, opt-out, attempt,
+pre-debit or payment-status argument, because whoever runs the command (a person or an
+agent) is not a record of those facts. With --db it reads the operator's records for the
+facts they cover; every other rule that needs a fact answers "cannot check", which is
+never an allowance.
+
+v0.x interfaces are unstable until 1.0.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from datetime import datetime
+
+from . import __version__
+
+UNSTABLE = "v0.x interfaces are unstable until 1.0."
+
+
+def _print(data: dict | list, as_json: bool, text: str) -> None:
+    print(json.dumps(data, indent=2, default=str) if as_json else text)
+
+
+def _now(at: str | None) -> datetime:
+    from .clock import IST, SystemClock
+
+    if not at:
+        return SystemClock().now()
+    when = datetime.fromisoformat(at)
+    return when if when.tzinfo else when.replace(tzinfo=IST)
+
+
+# -- classify ---------------------------------------------------------------------
+
+def cmd_classify(args: argparse.Namespace) -> int:
+    from .ingest.psp import ProfileError, load_profile
+    from .models import ErrorObject
+    from .taxonomy.mapping import MAPPING, classify
+
+    try:
+        profile = load_profile(args.gateway)
+    except ProfileError as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    code = args.reason or args.code
+    reason = profile.reason_for(code)
+    mapping = classify(ErrorObject(code=args.code, reason=reason, source=args.failure_source),
+                       args.source)
+    data = {"gateway": profile.key, "code": code, "reason": reason,
+            "mapped": reason in MAPPING, "failure_class": mapping.failure_class.value,
+            "recoverability": mapping.recoverability.value,
+            "min_retry_delay_hours": mapping.min_retry_delay_hours, "note": mapping.note}
+    text = (f"{profile.name} {code} -> {reason}\n"
+            f"  failure class   {mapping.failure_class.value}\n"
+            f"  recoverability  {mapping.recoverability.value}"
+            + ("" if data["mapped"] else "\n  (not in the transcribed list: handled as UNKNOWN)")
+            + (f"\n  {mapping.note}" if mapping.note else ""))
+    _print(data, args.json, text)
+    return 0
+
+
+# -- check ------------------------------------------------------------------------
+
+def cmd_check(args: argparse.Namespace) -> int:
+    from pydantic import ValidationError
+
+    from .policy.unknowns import GateProposal, gate_check
+
+    now = _now(args.at)
+    try:
+        proposal = GateProposal(
+            event_id=args.event, customer_id=args.customer, action=args.action.upper(),
+            amount_paise=args.amount,
+            episode_started_at=_now(args.episode_started) if args.episode_started else now,
+            source_type=args.source, failure_reason=args.reason, method=args.method,
+            mandate_id=args.mandate, sequence=args.sequence, channel=args.channel,
+            template_id=args.template,
+            scheduled_at=_now(args.scheduled) if args.scheduled else None,
+            purpose="consent_request" if args.consent_request else "recovery")
+    except ValidationError as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    log = None
+    if args.db:
+        from sqlalchemy import create_engine
+
+        from .policy.check import PolicyCheckLog
+        log = PolicyCheckLog(create_engine(args.db, future=True))
+    result = gate_check(proposal, now, log)
+    _print(result.model_dump(mode="json"), args.json, result.summary())
+    return {"allowed": 0, "cannot_check": 3, "blocked": 4}[result.answer]
+
+
+# -- rules status -----------------------------------------------------------------
+
+def cmd_rules(args: argparse.Namespace) -> int:
+    from .policy.engine import load_policy, rule_ids
+
+    policy = load_policy()
+    provenance = policy.get("provenance", {})
+    rows = []
+    for rule_id in rule_ids(policy):
+        entry = provenance.get(rule_id, {})
+        rows.append({"rule_id": rule_id, "kind": entry.get("kind"),
+                     "verified": entry.get("verified"), "source": entry.get("source"),
+                     "clause": entry.get("clause"), "effective": entry.get("effective"),
+                     "checked": entry.get("checked"), "todo": entry.get("todo")})
+    lines = [f"{len(rows)} rules in policy.yaml. {UNSTABLE}"]
+    for r in rows:
+        mark = {True: "cited", False: "to transcribe"}.get(r["verified"], "")
+        lines.append(f"  {r['rule_id']:<46}{r['kind'] or '?':<12}{mark}")
+    _print(rows, args.json, "\n".join(lines))
+    return 0
+
+
+# -- audit, serve, mcp -------------------------------------------------------------
+
+def cmd_audit(args: argparse.Namespace) -> int:
+    from .ingest.audit_report import main as audit_main
+
+    argv = ["--file", args.file]
+    argv += ["--psp", args.psp] if args.psp else []
+    argv += ["--major"] if args.major else []
+    argv += ["--out", args.out] if args.out else []
+    audit_main(argv)
+    return 0
+
+
+def cmd_serve(args: argparse.Namespace) -> int:
+    try:
+        import uvicorn
+    except ImportError:
+        print("recura serve needs the api extra: pip install 'recura[api]'", file=sys.stderr)
+        return 2
+    uvicorn.run(f"{__package__}.api.main:app", host=args.host, port=args.port)
+    return 0
+
+
+def cmd_mcp(args: argparse.Namespace) -> int:
+    try:
+        from .mcp_server import serve
+    except ImportError as exc:
+        print(f"recura mcp needs the mcp extra: pip install 'recura[mcp]' ({exc})",
+              file=sys.stderr)
+        return 2
+    serve(db=args.db or os.getenv("RECURA_SHADOW_DB"))
+    return 0
+
+
+def parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(
+        prog="recura",
+        description=("The open-source decision and compliance layer for failed payments. "
+                     f"It never sends a message or moves money. {UNSTABLE}"))
+    ap.add_argument("--version", action="version", version=f"recura {__version__}")
+    sub = ap.add_subparsers(dest="command", required=True)
+
+    def add(name: str, help_: str) -> argparse.ArgumentParser:
+        p = sub.add_parser(name, help=help_, description=f"{help_} {UNSTABLE}")
+        p.add_argument("--json", action="store_true", help="print JSON")
+        return p
+
+    p = add("classify", "Explain a gateway's failure code.")
+    p.add_argument("--gateway", default="razorpay", help="razorpay, stripe, cashfree, ...")
+    p.add_argument("--code", required=True, help="the gateway's code")
+    p.add_argument("--reason", help="Razorpay's error reason, when it differs from the code")
+    p.add_argument("--source", default="payment",
+                   choices=["payment", "checkout", "mandate", "invoice"])
+    p.add_argument("--failure-source", help="Razorpay's error source (customer, bank, ...)")
+    p.set_defaults(fn=cmd_classify)
+
+    p = add("check", "Put a proposed action to the contract. Exit 0 allowed, 3 cannot check, "
+                     "4 blocked.")
+    p.add_argument("--action", required=True,
+                   help="NUDGE, RETRY_NOW, RETRY_SCHEDULED, SWITCH_METHOD, ESCALATE_HUMAN")
+    p.add_argument("--amount", type=int, required=True, help="amount at risk, in paise")
+    p.add_argument("--event", default="cli_event")
+    p.add_argument("--customer", default="cli_customer")
+    p.add_argument("--source", default="payment",
+                   choices=["payment", "checkout", "mandate", "invoice"])
+    p.add_argument("--reason", help="the failure's Razorpay reason")
+    p.add_argument("--method", help="upi, card, emandate, ...")
+    p.add_argument("--mandate", help="mandate id, for a mandate debit")
+    p.add_argument("--sequence", type=int, help="the mandate's sequence number")
+    p.add_argument("--channel", choices=["sms", "whatsapp", "email", "voice"])
+    p.add_argument("--template", help="registered template id")
+    p.add_argument("--scheduled", help="when it would happen (ISO time); default now")
+    p.add_argument("--episode-started", help="when the failure happened (ISO time)")
+    p.add_argument("--consent-request", action="store_true",
+                   help="the nudge asks the customer for consent again")
+    p.add_argument("--at", help="answer as of this time (ISO); default now")
+    p.add_argument("--db", help="database URL holding operator records (RECURA_SHADOW_DB)")
+    p.set_defaults(fn=cmd_check)
+
+    rules = sub.add_parser("rules", help="The contract's rules.")
+    rsub = rules.add_subparsers(dest="rules_command", required=True)
+    p = rsub.add_parser("status", help="Every rule, its kind and its citation.")
+    p.add_argument("--json", action="store_true", help="print JSON")
+    p.set_defaults(fn=cmd_rules)
+
+    p = sub.add_parser("audit", help="Write a recovery audit report for a failure export.")
+    p.add_argument("file")
+    p.add_argument("--psp", help="gateway profile for the export's columns and codes")
+    p.add_argument("--major", action="store_true", help="amounts are in rupees, not paise")
+    p.add_argument("--out", help="where to write the HTML")
+    p.set_defaults(fn=cmd_audit)
+
+    p = sub.add_parser("serve", help="Run the webhook receiver and contract check.")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8000)
+    p.set_defaults(fn=cmd_serve)
+
+    p = sub.add_parser("mcp", help="Run the advisory MCP server on stdio.")
+    p.add_argument("--db", help="database URL holding operator records")
+    p.set_defaults(fn=cmd_mcp)
+    return ap
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parser().parse_args(argv)
+    return args.fn(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
