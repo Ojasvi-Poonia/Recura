@@ -46,6 +46,18 @@ retry:
   afa_exempt_below_paise: 1500000            # Rs 15,000 general recurring
   afa_exempt_below_paise_special: 10000000   # Rs 1,00,000 insurance / MF / credit-card bills
 
+  # NPCI UPI Consolidated Circular NPCI/UPI/CC/01 v1.0 (18 September 2026), section 12.8
+  # row 5: AutoPay mandate executions "To be initiated in non-peak hours", and "Maximum of
+  # 1 attempt and 3 retries per mandate (per sequence number)". Annexure A: peak hours are
+  # "currently observed between 10:00 hours to 13:00 hours and from 17:00 hours to 21:30
+  # hours" (IST). Binds the initiating PSP. Applies to mandate retries on UPI only; NOT in
+  # the frozen benchmark contract. Checked 2026-12-21.
+  upi_autopay:
+    peak_hours:
+      - { start: "10:00", end: "13:00" }
+      - { start: "17:00", end: "21:30" }
+    max_attempts_per_sequence: 4
+
   # Retrying these classes cannot succeed and burns customer patience.
   forbidden_for_classes: [RISK_DECLINE, INSTRUMENT_INVALID]
 
@@ -154,6 +166,35 @@ provenance:
     kind: merchant
   retry.max_attempts_per_episode:
     kind: merchant
+  retry.upi_autopay.peak_hours:
+    kind: regulatory
+    verified: true
+    source: NPCI UPI Consolidated Circular, NPCI/UPI/CC/01, Version 1.0
+    url: https://www.npci.org.in/uploads/UPI_Consolidated_Circular_f9c023a0ef.pdf
+    clause: section 12.8, row 5 (AutoPay Mandate Execution), guideline (b); Annexure A
+    quote: >-
+      To be initiated in non-peak hours. Peak Hours: currently observed between 10:00
+      hours to 13:00 hours and from 17:00 hours to 21:30 hours.
+    issued: "2026-09-18"
+    effective: "2026-09-18"
+    checked: "2026-12-21"
+    binds: >-
+      The initiating PSP (guideline (a) names "Initiator PSPs"). Press reports date the
+      same limits to an NPCI circular of 21 May 2025, live from 1 August 2025; that
+      original is not yet read. Peak hours are stated as observed, not fixed.
+  retry.upi_autopay.max_attempts_per_sequence:
+    kind: regulatory
+    verified: true
+    source: NPCI UPI Consolidated Circular, NPCI/UPI/CC/01, Version 1.0
+    url: https://www.npci.org.in/uploads/UPI_Consolidated_Circular_f9c023a0ef.pdf
+    clause: section 12.8, row 5 (AutoPay Mandate Execution)
+    quote: >-
+      Maximum of 1 attempt and 3 retries per mandate (per sequence number) shall be
+      permitted.
+    issued: "2026-09-18"
+    effective: "2026-09-18"
+    checked: "2026-12-21"
+    binds: The initiating PSP. retry.max_attempts_per_mandate_cycle is stricter today.
   retry.max_attempts_per_mandate_cycle:
     kind: merchant
   retry.forbidden_for_classes:

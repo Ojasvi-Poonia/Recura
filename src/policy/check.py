@@ -193,6 +193,9 @@ class ProposedAction(_Request):
     # problem at all, and whether a retry can ever succeed.
     failure_reason: str | None = Field(default=None, max_length=MAX_ID_LENGTH)
     failure_source: str | None = Field(default=None, max_length=MAX_ID_LENGTH)
+    # The rail the failed payment was on (upi, card, emandate, ...). Rules for one rail,
+    # such as NPCI's UPI AutoPay limits, apply only when it is given.
+    method: str | None = Field(default=None, max_length=32)
     channel: Channel | None = None
     template_id: str | None = Field(default=None, max_length=MAX_ID_LENGTH)
     scheduled_at: datetime | None = None
@@ -347,6 +350,7 @@ def verdict_for(proposal: ProposedAction, now: datetime,
         merchant_spend_today_paise=known.merchant_spend_today_paise,
         action_cost_paise=(direct_cost_paise(proposal.action, proposal.channel)
                            if priceable else 0),
+        method=proposal.method,
     )
     return evaluate(decision, state, now, policy)
 

@@ -391,6 +391,7 @@ class Agent:
             pre_debit_notice_sent_at=pre_debit_notice_at,
             last_contact_at=self._last_contact_at(event.customer_id),
             consented_channels=history.consented_channels,
+            method=event.method,
             opted_out=history.opted_out,
             merchant_actions_today=budget.actions,
             merchant_spend_today_paise=budget.spend_paise,
@@ -553,6 +554,7 @@ class Agent:
                 last_contact_at=self._last_contact_at(event.customer_id),
                 pre_debit_notice_sent_at=pre_debit_notice_at,
                 consented_channels=history.consented_channels,
+                method=event.method,
                 # Seed from the INBOUND record, not just from opt-outs we caused this
                 # episode. A customer who unsubscribed last month arrives with
                 # opted_out=True, and contacting them is the exact thing the rule

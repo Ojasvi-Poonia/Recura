@@ -65,6 +65,12 @@ BLOCK_SCENARIOS: dict[str, tuple] = {
         mk_state(attempts_this_mandate_cycle=2)),
     "retry.pre_debit_notification_hours": (
         mk_decision(action=ActionType.RETRY_NOW, source_type="mandate"), mk_state()),
+    "retry.upi_autopay.peak_hours": (   # NOW is 11:00 IST, inside 10:00-13:00
+        mk_decision(action=ActionType.RETRY_NOW, source_type="mandate"),
+        mk_state(method="upi")),
+    "retry.upi_autopay.max_attempts_per_sequence": (
+        mk_decision(action=ActionType.RETRY_SCHEDULED, source_type="mandate"),
+        mk_state(method="upi", attempts_this_mandate_cycle=4)),
     "contact.max_per_customer_per_7d": (mk_decision(), mk_state(contacts_last_7d=3)),
     "contact.min_hours_between": (
         mk_decision(), mk_state(contacts_last_7d=1, last_contact_at=NOW - timedelta(hours=1))),

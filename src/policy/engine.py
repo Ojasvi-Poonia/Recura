@@ -76,6 +76,9 @@ class EpisodeState:
     broken_promise_to_pay: bool = False
     merchant_spend_today_paise: int = 0
     action_cost_paise: int = 0
+    # The payment method of the failed attempt (upi, card, emandate, ...). Read only by
+    # rules that apply to one rail, such as NPCI's UPI AutoPay limits.
+    method: str | None = None
 
 
 @dataclass
@@ -292,6 +295,66 @@ def _pre_debit_notice(ctx: Ctx) -> RuleOutcome:
         return RuleOutcome(_block(
             "retry.pre_debit_notification_hours",
             f"Pre-debit notice sent {elapsed:.1f}h ago; {hours}h required."))
+    return RuleOutcome()
+
+
+def _is_upi_autopay_debit(ctx: Ctx) -> bool:
+    return (ctx.decision.action in (ActionType.RETRY_NOW, ActionType.RETRY_SCHEDULED)
+            and ctx.decision.params.get("source_type") == "mandate"
+            and (ctx.state.method or "").lower() == "upi")
+
+
+@rule("retry.upi_autopay.peak_hours", needs=("retry", "upi_autopay", "peak_hours"))
+def _upi_autopay_off_peak(ctx: Ctx) -> RuleOutcome:
+    """NPCI UPI Consolidated Circular v1.0 (18 Sep 2026), section 12.8: AutoPay mandate
+    executions are "to be initiated in non-peak hours". Peak hours are those Annexure A
+    says are "currently observed": 10:00-13:00 and 17:00-21:30.
+
+    The clause binds the initiating PSP, not the merchant. So a scheduled retry is moved
+    to the end of the window rather than refused, and only a retry asked for NOW, inside
+    a window, is blocked: the PSP would have to hold it anyway.
+    """
+    if not _is_upi_autopay_debit(ctx):
+        return RuleOutcome()
+    tz = get_market().timezone
+    at = (ctx.now if ctx.decision.action is ActionType.RETRY_NOW
+          else _scheduled_at(ctx)).astimezone(tz)
+    for window in ctx.policy["retry"]["upi_autopay"]["peak_hours"]:
+        start, end = _hhmm(window["start"]), _hhmm(window["end"])
+        if not start <= at.time() < end:
+            continue
+        clears = at.replace(hour=end.hour, minute=end.minute, second=0, microsecond=0)
+        if ctx.decision.action is ActionType.RETRY_NOW:
+            return RuleOutcome(_block(
+                "retry.upi_autopay.peak_hours",
+                f"UPI AutoPay debits are initiated outside NPCI's peak hours, and "
+                f"{at:%H:%M} is inside {window['start']}-{window['end']}; the initiating "
+                f"PSP would hold it until {window['end']}. Schedule it for then."))
+        return RuleOutcome(modified={
+            "scheduled_at": clears,
+            "_upi_peak_shift": f"{at.isoformat()} -> {clears.isoformat()}",
+        })
+    return RuleOutcome()
+
+
+@rule("retry.upi_autopay.max_attempts_per_sequence",
+      needs=("retry", "upi_autopay", "max_attempts_per_sequence"))
+def _upi_autopay_attempts(ctx: Ctx) -> RuleOutcome:
+    """NPCI UPI Consolidated Circular v1.0, section 12.8: "Maximum of 1 attempt and 3
+    retries per mandate (per sequence number) shall be permitted."
+
+    `retry.max_attempts_per_mandate_cycle` is stricter today, so this binds only in a
+    contract that raises that cap. It is here so that raising it can never cross NPCI's.
+    """
+    if not _is_upi_autopay_debit(ctx):
+        return RuleOutcome()
+    limit = ctx.policy["retry"]["upi_autopay"]["max_attempts_per_sequence"]
+    made = ctx.state.attempts_this_mandate_cycle
+    if made >= limit:
+        return RuleOutcome(_block(
+            "retry.upi_autopay.max_attempts_per_sequence",
+            f"This mandate's sequence has had {made} debit attempts; NPCI permits "
+            f"{limit} (one attempt and three retries) per sequence number."))
     return RuleOutcome()
 
 

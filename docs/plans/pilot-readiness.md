@@ -56,16 +56,17 @@ initiated in non-peak hours"; "Initiator PSPs to ensure ... moderated TPS"), and
 Annexure A: peak hours "currently observed between 10:00 hours to 13:00 hours and from
 17:00 hours to 21:30 hours". The clause names the initiating PSP, so reasons say the
 rule defers or explains; they do not blame the merchant.
-- [ ] `EpisodeState.method` (default `None`); the agent fills it from `event.method`, the
+- [x] `EpisodeState.method` (default `None`); the agent fills it from `event.method`, the
   check from a new optional `ProposedAction.method`.
-- [ ] `retry.upi_autopay` in `policy.yaml`: `peak_hours` (the two windows, IST) and
-  `max_attempts_per_sequence: 4`. Applies to retries on `source_type == "mandate"` with
+- [x] `retry.upi_autopay` in `policy.yaml`: `peak_hours` (the two windows, IST) and
+  `max_attempts_per_sequence: 4`. Rule ids follow the term paths, as the term check needs:
+  `retry.upi_autopay.peak_hours`, `retry.upi_autopay.max_attempts_per_sequence`. Applies to retries on `source_type == "mandate"` with
   `method == "upi"`.
-- [ ] Rule `retry.upi_autopay_off_peak` (modifying + blocking): a scheduled retry inside a
+- [x] Rule `retry.upi_autopay_off_peak` (modifying + blocking): a scheduled retry inside a
   peak window is moved to the window's end; `RETRY_NOW` inside one is blocked.
-- [ ] Rule `retry.upi_autopay_max_per_sequence`: blocks at 4 attempts this cycle. The
+- [x] Rule `retry.upi_autopay_max_per_sequence`: blocks at 4 attempts this cycle. The
   existing cycle cap of 2 is stricter, so the test raises the cap to 5 to make it fire.
-- [ ] Tests: blocks, shifts, passes outside peak, ignores cards and non-mandates, absent
+- [x] Tests: blocks, shifts, passes outside peak, ignores cards and non-mandates, absent
   from the benchmark contract.
 
 ### 1.4 TRAI 90-day bar on re-seeking consent
