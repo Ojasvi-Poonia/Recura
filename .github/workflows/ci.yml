@@ -44,6 +44,7 @@ jobs:
   package:
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
@@ -60,12 +61,13 @@ jobs:
         run: |
           import glob, os, subprocess, sys, time, venv
           start = time.monotonic()
-          venv.create("fresh", with_pip=True)
+          fresh = os.path.abspath("fresh")
+          venv.create(fresh, with_pip=True)
           bindir = "Scripts" if os.name == "nt" else "bin"
-          py = os.path.join("fresh", bindir, "python")
-          wheel = glob.glob("dist/*.whl")[0]
+          py = os.path.join(fresh, bindir, "python")
+          wheel = os.path.abspath(glob.glob("dist/*.whl")[0])
           subprocess.run([py, "-m", "pip", "install", "-q", wheel], check=True)
-          recura = os.path.join("fresh", bindir, "recura")
+          recura = os.path.join(fresh, bindir, "recura")
           os.chdir(os.path.expanduser("~"))   # away from the checkout: the wheel alone
           out = subprocess.run([recura, "classify", "--gateway", "razorpay",
                                 "--code", "insufficient_funds", "--json"],
