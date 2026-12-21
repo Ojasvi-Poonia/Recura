@@ -61,6 +61,28 @@ def test_money_fields_are_integers():
     assert not offenders, "float used for money:\n" + "\n".join(offenders)
 
 
+def imported_module(node: ast.ImportFrom, path: Path) -> str:
+    """The absolute module an ImportFrom names, resolving `from ..policy import x`.
+
+    Inside src/ imports are relative, so the package works under its installed name
+    (recura) as well as from a checkout (src). An invariant that only matched the text
+    `src.policy` would let `from ..policy import` straight past it.
+    """
+    if not node.level:
+        return node.module or ""
+    package = list(path.resolve().relative_to(SRC.parent).with_suffix("").parts[:-1])
+    base = package[: len(package) - (node.level - 1)]
+    return ".".join([*base, *([node.module] if node.module else [])])
+
+
+def test_relative_imports_are_resolved_for_the_invariants():
+    tree = ast.parse("from ..policy.engine import evaluate\nfrom . import ev\n")
+    first, second = tree.body
+    here = SRC / "decide" / "llm.py"
+    assert imported_module(first, here) == "src.policy.engine"
+    assert imported_module(second, here) == "src.decide"
+
+
 def test_policy_is_never_shown_to_the_llm():
     """spec §1: the LLM never sees policy.yaml and cannot modify it.
 
@@ -78,10 +100,11 @@ def test_policy_is_never_shown_to_the_llm():
                               ast.AsyncFunctionDef))
         }
         for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom) and (node.module or "").startswith(
+            if isinstance(node, ast.ImportFrom) and imported_module(node, path).startswith(
                 ("src.policy", "policy")
             ):
-                offenders.append(f"{path.name}:{node.lineno}: imports {node.module}")
+                offenders.append(f"{path.name}:{node.lineno}: imports "
+                                 f"{imported_module(node, path)}")
             elif isinstance(node, ast.Import):
                 for alias in node.names:
                     if alias.name.startswith(("src.policy", "policy")):

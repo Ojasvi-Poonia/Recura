@@ -79,8 +79,8 @@ from sqlalchemy import (
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 
-from src.agent import MAX_DECISIONS, RETRY_ACTIONS, Agent, is_blocked
-from src.assignment import (
+from .agent import MAX_DECISIONS, RETRY_ACTIONS, Agent, is_blocked
+from .assignment import (
     HOLDOUT,
     HOLDOUT_FRACTION,
     PUBLIC_DEFAULT,
@@ -89,12 +89,12 @@ from src.assignment import (
     assign_arm,
     salt_from_env,
 )
-from src.clock import Clock, SystemClock
-from src.ingest.audit_report import BLOCKED_LABEL, Bucket, buckets
-from src.ingest.webhook import SUCCESS_EVENTS
-from src.ledger.store import Ledger, ledger_entries, make_append_only, make_entry
-from src.market import get_market
-from src.models import (
+from .clock import Clock, SystemClock
+from .ingest.audit_report import BLOCKED_LABEL, Bucket, buckets
+from .ingest.webhook import SUCCESS_EVENTS
+from .ledger.store import Ledger, ledger_entries, make_append_only, make_entry
+from .market import get_market
+from .models import (
     ActionResult,
     ActionType,
     BlockedRule,
@@ -103,7 +103,7 @@ from src.models import (
     Recoverability,
     RiskEvent,
 )
-from src.policy.engine import load_policy
+from .policy.engine import load_policy
 
 SHADOW_ARM = "shadow"
 DEFAULT_DB_URL = "sqlite:///recura_shadow.db"

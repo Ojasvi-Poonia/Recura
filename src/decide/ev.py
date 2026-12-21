@@ -50,12 +50,12 @@ from datetime import datetime, timedelta
 
 import numpy as np
 
-from src.act.costs import attention_cost_paise, direct_cost_paise, margin_bps
-from src.decide.bandit import PropensityModel
-from src.decide.multipliers import adjust
-from src.market import Market, get_market
-from src.act.messaging import can_render
-from src.models import (
+from ..act.costs import attention_cost_paise, direct_cost_paise, margin_bps
+from ..decide.bandit import PropensityModel
+from ..decide.multipliers import adjust
+from ..market import Market, get_market
+from ..act.messaging import can_render
+from ..models import (
     ActionType,
     CandidateEV,
     Channel,
@@ -63,7 +63,7 @@ from src.models import (
     Recoverability,
     RiskEvent,
 )
-from src.taxonomy.mapping import ReasonMapping
+from ..taxonomy.mapping import ReasonMapping
 
 # Rail alternatives are MARKET data, not code: UPI does not exist in Malaysia and
 # FPX does not exist in India. See config/markets.yaml.

@@ -235,7 +235,7 @@ def money(minor_units: int, market_code: str = "IN") -> str:
     Market-aware: a Curlec merchant in Kuala Lumpur must see RM, not a rupee symbol
     glued onto a MYR amount. See src/market.py.
     """
-    from src.market import get_market
+    from .market import get_market
     return get_market(market_code).money(minor_units)
 
 

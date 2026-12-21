@@ -31,10 +31,10 @@ from dataclasses import dataclass
 from html import escape
 from pathlib import Path
 
-from src.ingest.import_file import ImportError_, coverage_report, load_events
-from src.market import Market, get_market
-from src.models import Recoverability, RiskEvent
-from src.taxonomy.mapping import classify
+from ..ingest.import_file import ImportError_, coverage_report, load_events
+from ..market import Market, get_market
+from ..models import Recoverability, RiskEvent
+from ..taxonomy.mapping import classify
 
 BLOCKED_LABEL = "BLOCKED_BY_POLICY"
 MAX_ROWS_SHOWN = 10
@@ -93,7 +93,7 @@ def buckets(pairs: Iterable[tuple[str, int]]) -> tuple[Bucket, ...]:
 def _proposed_actions(events: list[RiskEvent]) -> tuple[list[tuple[str, int]],
                                                        list[tuple[str, int]]]:
     """What survives the policy gate, per event, and which rule stopped what did not."""
-    from src.agent import Agent, is_blocked
+    from ..agent import Agent, is_blocked
 
     agent = Agent.for_preview()
     actions: list[tuple[str, int]] = []
@@ -280,7 +280,7 @@ def render_html(report: AuditReport, market: Market) -> str:
             f"<body><main>{''.join(body)}</main></body></html>\n")
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description="Recovery audit report from a failure export")
     ap.add_argument("--file", required=True, help="CSV or JSON export of failed payments")
     ap.add_argument("--merchant-id", default="imported")
@@ -288,7 +288,7 @@ def main() -> None:
                     help="amounts are in major units (rupees), not paise")
     ap.add_argument("--out", help="where to write the HTML (default: reports/<file>_audit.html)")
     ap.add_argument("--psp", help="read the export with a gateway profile from config/psp/")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     source = Path(args.file)
     out = Path(args.out) if args.out else DEFAULT_OUT_DIR / f"{source.stem}_audit.html"

@@ -20,13 +20,12 @@ from datetime import datetime, time, timedelta
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable
+from zoneinfo import ZoneInfo
 
 import yaml
 
-from zoneinfo import ZoneInfo
-
-from src.market import get_market
-from src.models import (
+from ..market import get_market
+from ..models import (
     ActionType,
     BlockedRule,
     Channel,
@@ -34,11 +33,12 @@ from src.models import (
     FailureClass,
     PolicyVerdict,
 )
+from ..resources import data_path
 
-POLICY_PATH = Path(__file__).resolve().parents[2] / "policy.yaml"
+POLICY_PATH = data_path("policy.yaml")
 # The contract the benchmark runs under, frozen. policy.yaml follows the law as it changes;
 # this copy does not, so `make eval` cannot move when a new rule lands in the live contract.
-BENCHMARK_POLICY_PATH = Path(__file__).resolve().parents[2] / "config" / "benchmark_policy.yaml"
+BENCHMARK_POLICY_PATH = data_path("config", "benchmark_policy.yaml")
 
 CONTACT_ACTIONS = {ActionType.NUDGE, ActionType.ESCALATE_HUMAN}
 RETRY_ACTIONS = {ActionType.RETRY_NOW, ActionType.RETRY_SCHEDULED, ActionType.SWITCH_METHOD}

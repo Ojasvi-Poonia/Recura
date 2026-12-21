@@ -37,13 +37,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 
-from src.agent import is_blocked
-from src.assignment import SALT_ENV, salt_from_env
-from src.clock import SystemClock
-from src.ingest.gateways import gateways, get_gateway, secret_env, secret_for
-from src.ingest.webhook import IdempotencyStore, IngestResult, Outcome
-from src.ledger.store import Ledger
-from src.policy.check import (
+from ..agent import is_blocked
+from ..assignment import SALT_ENV, salt_from_env
+from ..clock import SystemClock
+from ..ingest.gateways import gateways, get_gateway, secret_env, secret_for
+from ..ingest.webhook import IdempotencyStore, IngestResult, Outcome
+from ..ledger.store import Ledger
+from ..policy.check import (
     MAX_ID_LENGTH,
     MAX_REASON_LENGTH,
     CheckResult,
@@ -58,7 +58,7 @@ from src.policy.check import (
     ProposedAction,
     check,
 )
-from src.policy.records import (
+from ..policy.records import (
     ConsentRecord,
     DebitAttemptRecord,
     OptOutRecord,
@@ -66,7 +66,7 @@ from src.policy.records import (
     RecordRejected,
     RecordStored,
 )
-from src.shadow import ShadowEpisode, ShadowRecorder, ShadowSummary, read_episode
+from ..shadow import ShadowEpisode, ShadowRecorder, ShadowSummary, read_episode
 
 WEBHOOK_SECRET_ENV = "RAZORPAY_WEBHOOK_SECRET"
 SHADOW_DB_ENV = "RECURA_SHADOW_DB"

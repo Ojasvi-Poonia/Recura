@@ -32,9 +32,10 @@ from pathlib import Path
 
 import yaml
 
-from src.models import Channel, FailureClass
+from ..models import Channel, FailureClass
+from ..resources import data_path
 
-TEMPLATES_PATH = Path(__file__).resolve().parents[2] / "config" / "templates.yaml"
+TEMPLATES_PATH = data_path("config", "templates.yaml")
 LANGUAGES = ("en", "hi", "deva")
 
 # Which template serves which diagnosis. RISK_DECLINE and UNKNOWN are absent on
@@ -99,7 +100,7 @@ _ALLOWED_CATEGORIES = frozenset({
 
 @lru_cache(maxsize=1)
 def _allowed_currency_symbols() -> frozenset:
-    from src.market import get_market, known_markets
+    from ..market import get_market, known_markets
     return frozenset(get_market(c).currency.symbol for c in known_markets())
 # Underscore is here because merchant identifiers legitimately contain it
 # ("merchant_demo"). It is inert in a DLT template: it is not a delimiter, not a

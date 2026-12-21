@@ -45,10 +45,10 @@ from sqlalchemy import Column, Integer, MetaData, String, Table, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
-from src.act.costs import direct_cost_paise
-from src.ledger.store import make_append_only
-from src.market import get_market
-from src.models import ActionType, Channel
+from ..act.costs import direct_cost_paise
+from ..ledger.store import make_append_only
+from ..market import get_market
+from ..models import ActionType, Channel
 
 MAX_ID_LENGTH = 64
 MAX_CLOCK_SKEW = timedelta(minutes=5)
@@ -277,7 +277,7 @@ def gate_counts_today(checks: list[dict], now: datetime) -> tuple[int, int, int]
     Every allowed check counts, sent or not: the gate cannot see what was sent, and an
     allowance it gave is the conservative figure. A released hold still counted when given.
     """
-    from src.policy.check import ProposedAction  # check imports this module
+    from ..policy.check import ProposedAction  # check imports this module
 
     tz = get_market().timezone
     day = now.astimezone(tz).date()

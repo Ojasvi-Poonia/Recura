@@ -32,10 +32,11 @@ import json
 from functools import lru_cache
 from pathlib import Path
 
-from src.decide.bandit import BetaPosterior, PropensityModel
-from src.models import ActionType, FailureClass
+from ..decide.bandit import BetaPosterior, PropensityModel
+from ..models import ActionType, FailureClass
+from ..resources import data_path
 
-PRIORS_PATH = Path(__file__).resolve().parents[2] / "config" / "benchmark_priors.json"
+PRIORS_PATH = data_path("config", "benchmark_priors.json")
 
 # Pseudo-observations a benchmark cell may carry into a preview. Twenty is roughly one
 # working day of failures for a small merchant: enough to rank actions, small enough

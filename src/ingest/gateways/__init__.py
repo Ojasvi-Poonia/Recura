@@ -31,7 +31,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Protocol
 
-from src.ingest.webhook import IngestResult
+from ...ingest.webhook import IngestResult
 
 SECRET_ENV_PREFIX = "RECURA_WEBHOOK_SECRET_"
 
@@ -62,10 +62,10 @@ def secret_for(gateway: Gateway) -> str | None:
 def gateways() -> dict[str, Gateway]:
     # Imported here so that each adapter may import from this package's siblings
     # without a cycle.
-    from src.ingest.gateways.cashfree import CashfreeGateway
-    from src.ingest.gateways.generic import RecuraGateway
-    from src.ingest.gateways.razorpay import RazorpayGateway
-    from src.ingest.gateways.stripe import StripeGateway
+    from ...ingest.gateways.cashfree import CashfreeGateway
+    from ...ingest.gateways.generic import RecuraGateway
+    from ...ingest.gateways.razorpay import RazorpayGateway
+    from ...ingest.gateways.stripe import StripeGateway
 
     return {g.name: g for g in (RazorpayGateway(), StripeGateway(), CashfreeGateway(),
                                 RecuraGateway())}

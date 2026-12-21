@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from src.models import ActionType, CustomerHistory, FailureClass
+from ..models import ActionType, CustomerHistory, FailureClass
 
 # Each additional prior attempt lowers the odds: the easy recoveries happen first, so
 # what remains is progressively harder. Standard dunning attrition.

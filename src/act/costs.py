@@ -13,9 +13,10 @@ from pathlib import Path
 
 import yaml
 
-from src.models import ActionType, Channel
+from ..models import ActionType, Channel
+from ..resources import data_path
 
-COSTS_PATH = Path(__file__).resolve().parents[2] / "config" / "costs.yaml"
+COSTS_PATH = data_path("config", "costs.yaml")
 
 
 @lru_cache(maxsize=1)

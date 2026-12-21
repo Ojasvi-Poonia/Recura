@@ -26,7 +26,7 @@ import numpy as np
 
 from enum import StrEnum
 
-from src.models import ActionType, FailureClass
+from ..models import ActionType, FailureClass
 
 Cell = tuple[FailureClass, ActionType]
 
