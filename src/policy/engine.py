@@ -42,6 +42,9 @@ BENCHMARK_POLICY_PATH = Path(__file__).resolve().parents[2] / "config" / "benchm
 
 CONTACT_ACTIONS = {ActionType.NUDGE, ActionType.ESCALATE_HUMAN}
 RETRY_ACTIONS = {ActionType.RETRY_NOW, ActionType.RETRY_SCHEDULED, ActionType.SWITCH_METHOD}
+# A nudge whose purpose is to ask for consent again. Only another system proposes one,
+# through the contract check; Recura's own loop never does.
+CONSENT_REQUEST = "consent_request"
 
 
 @lru_cache(maxsize=4)
@@ -79,6 +82,8 @@ class EpisodeState:
     # The payment method of the failed attempt (upi, card, emandate, ...). Read only by
     # rules that apply to one rail, such as NPCI's UPI AutoPay limits.
     method: str | None = None
+    # When the customer opted out, if known. A consent request is judged against it.
+    opted_out_at: datetime | None = None
 
 
 @dataclass
@@ -179,8 +184,18 @@ def _stop_on_late_auth(ctx: Ctx) -> RuleOutcome:
     return RuleOutcome()
 
 
+def _is_consent_request(ctx: Ctx) -> bool:
+    return (ctx.decision.action is ActionType.NUDGE
+            and ctx.decision.params.get("purpose") == CONSENT_REQUEST)
+
+
 @rule("episode.stop_on_opt_out")
 def _stop_on_opt_out(ctx: Ctx) -> RuleOutcome:
+    # Asking an opted-out customer for consent again is what the TRAI bar governs
+    # (contact.reconsent_after_opt_out_days), so it is judged there, not refused here.
+    # A contract without that rule keeps the plain stop.
+    if _is_consent_request(ctx) and _has(ctx.policy, ("contact", "reconsent_after_opt_out_days")):
+        return RuleOutcome()
     if ctx.policy["episode"]["stop_on_opt_out"] and ctx.state.opted_out:
         return RuleOutcome(_block("episode.stop_on_opt_out",
                                        "Customer has opted out of contact."))
@@ -401,13 +416,40 @@ def _min_gap(ctx: Ctx) -> RuleOutcome:
 @rule("contact.require_consent")
 def _consent(ctx: Ctx) -> RuleOutcome:
     needs = set(ctx.policy["contact"]["require_consent"])
-    if ctx.decision.action is not ActionType.NUDGE:
-        return RuleOutcome()
+    if ctx.decision.action is not ActionType.NUDGE or _is_consent_request(ctx):
+        return RuleOutcome()  # asking for consent cannot itself require consent
     channel = ctx.decision.params.get("channel")
     if channel in needs and channel not in {c.value for c in ctx.state.consented_channels}:
         return RuleOutcome(_block(
             "contact.require_consent",
             f"No consent on record for {channel}."))
+    return RuleOutcome()
+
+
+@rule("contact.reconsent_after_opt_out_days",
+      needs=("contact", "reconsent_after_opt_out_days"))
+def _reconsent_bar(ctx: Ctx) -> RuleOutcome:
+    """TRAI TCCCPR (Second Amendment) Regulations, 2025, Schedule-I item 4(2)(g): after a
+    customer revokes consent, "the Sender shall be allowed to re-acquire consent of such
+    customer only after ninety (90) days".
+
+    An opt-out at an unknown time cannot be checked, and an unchecked bar is a block.
+    """
+    if not _is_consent_request(ctx) or not ctx.state.opted_out:
+        return RuleOutcome()
+    days = ctx.policy["contact"]["reconsent_after_opt_out_days"]
+    at = ctx.state.opted_out_at
+    if at is None:
+        return RuleOutcome(_block(
+            "contact.reconsent_after_opt_out_days",
+            f"Cannot check: the customer opted out at an unknown time, and consent may be "
+            f"sought again only {days} days after an opt-out (TRAI TCCCPR, 2025)."))
+    waited = ctx.now - at
+    if waited < timedelta(days=days):
+        return RuleOutcome(_block(
+            "contact.reconsent_after_opt_out_days",
+            f"The customer opted out {waited.days} days ago; consent may be sought again "
+            f"only after {days} days (TRAI TCCCPR, 2025)."))
     return RuleOutcome()
 
 

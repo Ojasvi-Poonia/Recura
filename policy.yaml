@@ -29,6 +29,13 @@ contact:
   # under DND scrubbing. The LLM selects and fills a registered template - it never
   # authors free-form SMS. Checked 2026-08-26.
   require_consent: [sms, whatsapp, voice]
+
+  # TRAI TCCCPR (Second Amendment) Regulations, 2025 (notified 12 February 2025),
+  # Schedule-I item 4(2)(g): after an opt-out, "the Sender shall be allowed to re-acquire
+  # consent of such customer only after ninety (90) days". Judged only for a proposal
+  # whose purpose is a consent request; NOT in the frozen benchmark contract.
+  # Checked 2026-12-21.
+  reconsent_after_opt_out_days: 90
   require_registered_template: [sms, whatsapp]
 
 retry:
@@ -160,6 +167,23 @@ provenance:
     verified: false
     source: TRAI TCCCPR, 2018, as amended in 2025 (revocation of consent)
     todo: Transcribe the revocation clause; the 90-day re-consent bar is already read.
+  contact.reconsent_after_opt_out_days:
+    kind: regulatory
+    verified: true
+    source: >-
+      TRAI, Telecom Commercial Communications Customer Preference (Second Amendment)
+      Regulations, 2025, No. RG-25/(25)/2023-QoS
+    url: https://trai.gov.in/sites/default/files/2025-02/Regulation_12022025.pdf
+    clause: Schedule-I, item 4(2)(g), inserted by regulation 17(c)(ii)
+    quote: >-
+      the Sender shall be allowed to re-acquire consent of such customer only after
+      ninety (90) days
+    issued: "2025-02-12"
+    effective: >-
+      Sixty days after publication in the Official Gazette (regulation 1(3)); the
+      Gazette date is not yet read.
+    checked: "2026-12-21"
+    binds: The sender of the commercial communication.
   contact.max_per_customer_per_7d:
     kind: merchant
   contact.min_hours_between:

@@ -116,3 +116,71 @@ def test_the_contract_check_applies_the_upi_rule_when_told_the_rail():
     assert not at_peak.allowed
     assert [b.rule_id for b in at_peak.blocked_by] == ["retry.upi_autopay.peak_hours"]
     assert check(proposal, OFF_PEAK).allowed
+
+
+# --- TRAI: 90 days before consent may be sought again ------------------------
+
+def consent_request(**params):
+    return mk_decision(purpose="consent_request", **params)
+
+
+def test_consent_may_not_be_sought_again_at_day_89():
+    at = OFF_PEAK
+    verdict = evaluate(consent_request(),
+                       mk_state(opted_out=True, opted_out_at=at - timedelta(days=89)), at)
+    assert blocked(verdict) == {"contact.reconsent_after_opt_out_days"}
+
+
+def test_consent_may_be_sought_again_at_day_90():
+    at = OFF_PEAK
+    verdict = evaluate(consent_request(),
+                       mk_state(opted_out=True, opted_out_at=at - timedelta(days=90)), at)
+    assert verdict.allowed, verdict.rules_blocked
+
+
+def test_an_opt_out_at_an_unknown_time_cannot_be_checked_so_it_blocks():
+    verdict = evaluate(consent_request(), mk_state(opted_out=True), OFF_PEAK)
+    reasons = {b.rule_id: b.reason for b in verdict.rules_blocked}
+    assert set(reasons) == {"contact.reconsent_after_opt_out_days"}
+    assert reasons["contact.reconsent_after_opt_out_days"].startswith("Cannot check")
+
+
+def test_an_ordinary_nudge_to_an_opted_out_customer_is_still_stopped():
+    """The bar is about asking for consent; it never reopens recovery contact."""
+    long_ago = OFF_PEAK - timedelta(days=400)
+    verdict = evaluate(mk_decision(), mk_state(opted_out=True, opted_out_at=long_ago), OFF_PEAK)
+    assert "episode.stop_on_opt_out" in blocked(verdict)
+
+
+def test_a_consent_request_is_still_a_contact():
+    """Weekly cap and contact window apply to it like any other message."""
+    capped = evaluate(consent_request(), mk_state(contacts_last_7d=3), OFF_PEAK)
+    assert "contact.max_per_customer_per_7d" in blocked(capped)
+    late = OFF_PEAK.replace(hour=22)
+    shifted = evaluate(consent_request(), mk_state(), late)
+    assert "contact.quiet_hours" in shifted.rules_modified
+
+
+def test_the_benchmark_contract_keeps_the_plain_opt_out_stop():
+    at = OFF_PEAK
+    verdict = evaluate(consent_request(),
+                       mk_state(opted_out=True, opted_out_at=at - timedelta(days=200)),
+                       at, load_benchmark_policy())
+    assert blocked(verdict) == {"episode.stop_on_opt_out"}
+
+
+def test_the_check_accepts_a_consent_request_only_as_a_nudge():
+    import pytest
+    from pydantic import ValidationError
+
+    from src.policy.check import ProposedAction, check
+
+    base = {"event_id": "pay_1", "customer_id": "cust_1", "amount_paise": 49900,
+            "episode_started_at": OFF_PEAK - timedelta(days=1), "purpose": "consent_request"}
+    with pytest.raises(ValidationError):
+        ProposedAction(action=ActionType.RETRY_NOW, **base)
+    proposal = ProposedAction(
+        action=ActionType.NUDGE, channel="sms", template_id="tpl_consent_01", **base,
+        customer={"opted_out": True, "opted_out_at": OFF_PEAK - timedelta(days=30)})
+    result = check(proposal, OFF_PEAK)
+    assert [b.rule_id for b in result.blocked_by] == ["contact.reconsent_after_opt_out_days"]

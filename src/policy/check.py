@@ -71,7 +71,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import Column, Integer, MetaData, String, Table, Text, create_engine, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
@@ -170,6 +170,8 @@ class CustomerState(_Request):
     last_contact_at: datetime | None = None
     consented_channels: tuple[Channel, ...] = ()
     opted_out: bool = False
+    # When the customer opted out. Needed to judge a request for consent again.
+    opted_out_at: datetime | None = None
     attempts_made: int = Field(default=0, ge=0)
     attempts_this_mandate_cycle: int = Field(default=0, ge=0)
     pre_debit_notice_sent_at: datetime | None = None
@@ -199,7 +201,16 @@ class ProposedAction(_Request):
     channel: Channel | None = None
     template_id: str | None = Field(default=None, max_length=MAX_ID_LENGTH)
     scheduled_at: datetime | None = None
+    # "consent_request": this nudge asks the customer for consent again. Only a nudge can
+    # be one, and only the check accepts it; Recura's own loop never proposes one.
+    purpose: Literal["recovery", "consent_request"] = "recovery"
     customer: CustomerState = Field(default_factory=CustomerState)
+
+    @model_validator(mode="after")
+    def _only_a_nudge_asks_for_consent(self) -> ProposedAction:
+        if self.purpose == "consent_request" and self.action is not ActionType.NUDGE:
+            raise ValueError("purpose consent_request needs action NUDGE")
+        return self
 
 
 class ConfirmedContact(_Request):
@@ -320,6 +331,8 @@ def verdict_for(proposal: ProposedAction, now: datetime,
         params["template_id"] = proposal.template_id
     if scheduled is not None:
         params["scheduled_at"] = scheduled.isoformat()
+    if proposal.purpose != "recovery":
+        params["purpose"] = proposal.purpose
 
     decision = Decision(
         event_id=proposal.event_id, failure_class=mapping.failure_class,
@@ -351,6 +364,7 @@ def verdict_for(proposal: ProposedAction, now: datetime,
         action_cost_paise=(direct_cost_paise(proposal.action, proposal.channel)
                            if priceable else 0),
         method=proposal.method,
+        opted_out_at=_aware(known.opted_out_at),
     )
     return evaluate(decision, state, now, policy)
 

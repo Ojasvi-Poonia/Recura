@@ -74,15 +74,15 @@ Source: TCCCPR (Second Amendment) Regulations, 2025, notified 12 February 2025,
 Schedule-I item 4(2)(g), inserted by regulation 17(c)(ii): "the Sender shall be allowed
 to re-acquire consent of such customer only after ninety (90) days". Regulation 17 takes
 effect sixty days after Gazette publication.
-- [ ] A consent request is a check-only proposal: `ProposedAction.purpose:
+- [x] A consent request is a check-only proposal: `ProposedAction.purpose:
   "recovery" | "consent_request"` (default `recovery`), valid only with `NUDGE`. The loop
   never proposes one, so the benchmark and its priors cannot move.
-- [ ] `EpisodeState.opted_out_at` and `CustomerState.opted_out_at`.
-- [ ] `contact.reconsent_after_opt_out_days: 90`. Rule blocks a consent request when the
+- [x] `EpisodeState.opted_out_at` and `CustomerState.opted_out_at`.
+- [x] `contact.reconsent_after_opt_out_days: 90`. Rule blocks a consent request when the
   customer opted out less than 90 days ago, and when they opted out at an unknown time
   ("cannot check" is a block, never an allow). `episode.stop_on_opt_out` and
   `contact.require_consent` do not apply to a consent request; this rule governs it.
-- [ ] Tests: blocks at day 89, passes at day 90, blocks with no date.
+- [x] Tests: blocks at day 89, passes at day 90, blocks with no date.
 
 ### 1.5 RBI 2026 recovery directions on the contact window
 Source: Reserve Bank of India (Commercial Banks - Responsible Business Conduct) Fourth

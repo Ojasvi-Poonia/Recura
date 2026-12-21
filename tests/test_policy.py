@@ -76,6 +76,9 @@ BLOCK_SCENARIOS: dict[str, tuple] = {
         mk_decision(), mk_state(contacts_last_7d=1, last_contact_at=NOW - timedelta(hours=1))),
     "contact.require_consent": (mk_decision(channel="whatsapp"), mk_state()),
     "contact.require_registered_template": (mk_decision(template_id=None), mk_state()),
+    "contact.reconsent_after_opt_out_days": (
+        mk_decision(purpose="consent_request"),
+        mk_state(opted_out=True, opted_out_at=NOW - timedelta(days=89))),
     # Read the limits from policy.yaml so scaling the contract cannot silently
     # stop these rules being exercised.
     "merchant.daily_action_budget": (
