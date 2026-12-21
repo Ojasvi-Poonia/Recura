@@ -16,3 +16,4 @@ afterwards.
 | [0008](0008-append-only-ledger-at-the-db-layer.md) | Append-only enforced by the database | A promise not to `UPDATE` is not an audit trail |
 | [0009](0009-locale-as-data.md) | Locale as data | Razorpay is not India-only; hardcoding UPI breaks a Curlec merchant |
 | [0010](0010-dlt-template-registry.md) | Model fills templates, never writes copy | Free-form commercial copy is a TRAI breach, not a style choice |
+| [0011](0011-tamper-evident-receipts.md) | Receipts on every row, signed roots | Triggers stop the app; only a published root stops the operator |

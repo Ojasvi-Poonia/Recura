@@ -169,15 +169,19 @@ agent.
 ## Part 3: tamper-evident signed receipts
 
 Every verdict should be provable later without trusting the operator.
-- [ ] Each check and contact row gets a receipt: `sha256(prev_hash || canonical_json(row))`
-  per customer, stored in an insert-only `receipts` table. Only hashes, never the row.
-- [ ] Periodically (and on demand) a root over all chain heads is signed with an Ed25519
-  key the operator holds (`RECURA_RECEIPT_KEY`), and stored with its time.
-- [ ] `recura verify --db ... --pubkey ...` recomputes every chain offline and checks the
+- [x] Each check, hold, contact, release and operator-record row gets a receipt:
+  `sha256(prev_hash || sha256(canonical_json(row)))` per customer, stored in an
+  insert-only `receipts` table. Only hashes, never the row.
+- [x] On demand (`recura receipts sign`, run it from cron for "periodically") a root over
+  all chain heads is signed with an Ed25519 key the operator holds (`RECURA_RECEIPT_KEY`),
+  and stored with its time.
+- [x] `recura verify --db ... --pubkey ...` recomputes every chain offline and checks the
   signed roots; any edited, dropped or reordered row fails with its position.
-- [ ] Anchoring a root outside the operator (for example a public git commit or a
+- [x] Anchoring a root outside the operator (for example a public git commit or a
   timestamping service) is documented as an operator choice; nothing is sent by default.
-- [ ] An ADR explaining the design and what it does and does not prove.
+- [x] An ADR explaining the design and what it does and does not prove.
+  Notes from building it: `docs/adr/0011-tamper-evident-receipts.md`. Shadow mode's own
+  ledger is not receipted yet.
 
 ## Later (not in this plan)
 - Engine honours rules' effective dates.

@@ -6,6 +6,8 @@
     recura audit failures.csv [--psp stripe] [--major] [--out report.html]
     recura serve [--port 8000]
     recura mcp
+    recura receipts keygen | recura receipts sign --db URL
+    recura verify --db URL [--public-key HEX]
 
 Every command takes --json. Nothing here sends a message or moves money.
 
@@ -161,6 +163,59 @@ def cmd_mcp(args: argparse.Namespace) -> int:
     return 0
 
 
+def _check_log(url: str):
+    from sqlalchemy import create_engine
+
+    from .policy.check import PolicyCheckLog
+    return PolicyCheckLog(create_engine(url, future=True))
+
+
+def cmd_receipts(args: argparse.Namespace) -> int:
+    from .ledger import receipts
+
+    try:
+        if args.receipts_command == "keygen":
+            seed, public = receipts.keygen()
+            _print({"private_key": seed, "public_key": public}, args.json,
+                   f"RECURA_RECEIPT_KEY={seed}\npublic key: {public}\n"
+                   "Keep the first secret. Publish the public key where your auditors "
+                   "can find it.")
+            return 0
+        seed = os.getenv("RECURA_RECEIPT_KEY")
+        if not seed:
+            print("set RECURA_RECEIPT_KEY (recura receipts keygen makes one)", file=sys.stderr)
+            return 2
+        root = receipts.sign(_check_log(args.db).engine, seed, _now(None))
+    except RuntimeError as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    _print(root, args.json,
+           f"signed {root['rows']:,} receipts in {root['chains']:,} chains\n"
+           f"root  {root['root_hash']}\nkey   {root['public_key']}\n"
+           "Publish the root somewhere you do not control to pin every row it covers.")
+    return 0
+
+
+def cmd_verify(args: argparse.Namespace) -> int:
+    from .policy.check import verify_receipts
+
+    try:
+        result = verify_receipts(_check_log(args.db), args.public_key)
+    except RuntimeError as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    data = {"ok": result.ok, "rows": result.rows, "chains": result.chains,
+            "signed_roots": result.roots, "unsigned_rows": result.unsigned_rows,
+            "failures": result.failures}
+    head = (f"{'OK' if result.ok else 'FAILED'}: {result.rows:,} receipts in "
+            f"{result.chains:,} chains, {result.roots} signed roots, "
+            f"{result.unsigned_rows:,} rows not yet under a signed root")
+    lines = [head]
+    lines += [f"  {f}" for f in result.failures]
+    _print(data, args.json, "\n".join(lines))
+    return 0 if result.ok else 5
+
+
 def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog="recura",
@@ -223,6 +278,22 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8000)
     p.set_defaults(fn=cmd_serve)
+
+    receipts = sub.add_parser("receipts", help="Sign the record so it can be verified later.")
+    resub = receipts.add_subparsers(dest="receipts_command", required=True)
+    p = resub.add_parser("keygen", help="Make an Ed25519 signing key pair.")
+    p.add_argument("--json", action="store_true", help="print JSON")
+    p.set_defaults(fn=cmd_receipts)
+    p = resub.add_parser("sign", help="Sign every chain head with RECURA_RECEIPT_KEY.")
+    p.add_argument("--db", required=True, help="the contract check's database URL")
+    p.add_argument("--json", action="store_true", help="print JSON")
+    p.set_defaults(fn=cmd_receipts)
+
+    p = add("verify", "Recompute every receipt, chain and signed root, offline. Exit 5 on "
+                      "any failure.")
+    p.add_argument("--db", required=True, help="the contract check's database URL")
+    p.add_argument("--public-key", help="fail any root not signed by this key (hex)")
+    p.set_defaults(fn=cmd_verify)
 
     p = sub.add_parser("mcp", help="Run the advisory MCP server on stdio.")
     p.add_argument("--db", help="database URL holding operator records")

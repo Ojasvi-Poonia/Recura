@@ -36,6 +36,8 @@ acts.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Literal
@@ -46,6 +48,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
 from ..act.costs import direct_cost_paise
+from ..ledger import receipts
 from ..ledger.store import make_append_only
 from ..market import get_market
 from ..models import ActionType, Channel
@@ -165,9 +168,13 @@ def _read(value: str) -> datetime:
 
 @dataclass
 class OperatorRecords:
-    """The four record tables in the contract check's database. Insert-only, by trigger."""
+    """The four record tables in the contract check's database. Insert-only, by trigger,
+    and each row receipted (src/ledger/receipts.py)."""
 
     engine: Engine
+    # The contract check's per-customer turn, so a record and a check for one customer
+    # never write to that customer's receipt chain at once.
+    turn: Callable[[str], AbstractContextManager] | None = None
 
     def __post_init__(self) -> None:
         metadata.create_all(self.engine)
@@ -177,6 +184,13 @@ class OperatorRecords:
     # -- writing --------------------------------------------------------------------
 
     def _insert(self, table: Table, record: _Record, now: datetime, **values) -> RecordStored:
+        if self.turn is None:
+            return self._insert_now(table, record, now, **values)
+        with self.turn(record.customer_id):
+            return self._insert_now(table, record, now, **values)
+
+    def _insert_now(self, table: Table, record: _Record, now: datetime,
+                    **values) -> RecordStored:
         at = _aware(values["at"])
         if at > now + MAX_CLOCK_SKEW:
             raise RecordRejected(
@@ -187,10 +201,12 @@ class OperatorRecords:
                 return self._repeat(table, earlier, record)
         record_id = uuid.uuid4().hex
         try:
+            row = {"record_id": record_id, "customer_id": record.customer_id,
+                   "ref": record.ref, "recorded_at": _stored(now),
+                   **{**values, "at": _stored(at)}}
             with self.engine.begin() as conn:
-                conn.execute(table.insert().values(
-                    record_id=record_id, customer_id=record.customer_id, ref=record.ref,
-                    recorded_at=_stored(now), **{**values, "at": _stored(at)}))
+                conn.execute(table.insert().values(**row))
+                receipts.append(conn, table, row, record.customer_id, now)
         except IntegrityError as exc:
             if record.ref and (earlier := self._by_ref(table, record.ref)):
                 return self._repeat(table, earlier, record)

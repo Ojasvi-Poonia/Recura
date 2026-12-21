@@ -81,6 +81,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
 from ..act.costs import direct_cost_paise
+from ..ledger import receipts
 from ..ledger.store import make_append_only
 from ..market import get_market
 from ..models import (
@@ -423,7 +424,8 @@ class PolicyCheckLog:
         metadata.create_all(self.engine)
         for table in metadata.tables:
             make_append_only(self.engine, table)
-        self.records = OperatorRecords(self.engine)
+        receipts.install(self.engine)
+        self.records = OperatorRecords(self.engine, turn=self.turn)
 
     def checks_on_day_of(self, now: datetime) -> list[dict]:
         """Every check asked within a day either side of `now`, for the gate's daily counts.
@@ -448,19 +450,25 @@ class PolicyCheckLog:
     def record(self, check_id: str, proposal: ProposedAction, verdict: PolicyVerdict,
                history: HistoryUsed, now: datetime, hold: Hold | None = None) -> None:
         """Write the check, and the slot it holds if it allowed a contact, together."""
+        asked = {"check_id": check_id, "checked_at": now.isoformat(),
+                 "event_id": proposal.event_id, "customer_id": proposal.customer_id,
+                 "action": proposal.action.value, "allowed": int(verdict.allowed),
+                 "blocked_rules": json.dumps([r.rule_id for r in verdict.rules_blocked]),
+                 "request": proposal.model_dump_json(),
+                 "history_used": history.model_dump_json()}
         with self.engine.begin() as conn:
-            conn.execute(policy_checks.insert().values(
-                check_id=check_id, checked_at=now.isoformat(),
-                event_id=proposal.event_id, customer_id=proposal.customer_id,
-                action=proposal.action.value, allowed=int(verdict.allowed),
-                blocked_rules=json.dumps([r.rule_id for r in verdict.rules_blocked]),
-                request=proposal.model_dump_json(),
-                history_used=history.model_dump_json(),
-            ))
+            conn.execute(policy_checks.insert().values(**asked))
+            receipts.append(conn, policy_checks, asked, proposal.customer_id, now)
             if hold is not None:
-                conn.execute(policy_holds.insert().values(
-                    check_id=check_id, customer_id=proposal.customer_id,
-                    due_at=_stored(hold.due_at), expires_at=_stored(hold.expires_at)))
+                held = {"check_id": check_id, "customer_id": proposal.customer_id,
+                        "due_at": _stored(hold.due_at), "expires_at": _stored(hold.expires_at)}
+                conn.execute(policy_holds.insert().values(**held))
+                receipts.append(conn, policy_holds, held, proposal.customer_id, now)
+
+    def all_check_owners(self) -> list[dict]:
+        with self.engine.begin() as conn:
+            return [dict(r) for r in conn.execute(
+                select(policy_checks.c.check_id, policy_checks.c.customer_id)).mappings()]
 
     def for_customer(self, customer_id: str) -> list[dict]:
         with self.engine.begin() as conn:
@@ -546,9 +554,10 @@ class PolicyCheckLog:
         lapsed = datetime.fromisoformat(expires)
         if lapsed <= now:
             return HoldReleased(check_id=check_id, status="already_lapsed", at=lapsed)
+        released = {"check_id": check_id, "released_at": _stored(now), "reason": reason}
         with self.engine.begin() as conn:
-            conn.execute(policy_hold_releases.insert().values(
-                check_id=check_id, released_at=_stored(now), reason=reason))
+            conn.execute(policy_hold_releases.insert().values(**released))
+            receipts.append(conn, policy_hold_releases, released, row["customer_id"], now)
         return HoldReleased(check_id=check_id, status="released", at=now)
 
     def _check_row(self, check_id: str) -> dict | None:
@@ -585,13 +594,13 @@ class PolicyCheckLog:
 
         contact_id = uuid.uuid4().hex
         try:
+            made = {"contact_id": contact_id, "customer_id": contact.customer_id,
+                    "event_id": contact.event_id, "channel": contact.channel.value,
+                    "contacted_at": _stored(contacted_at), "recorded_at": now.isoformat(),
+                    "check_id": contact.check_id, "contact_ref": contact.contact_ref}
             with self.engine.begin() as conn:
-                conn.execute(policy_contacts.insert().values(
-                    contact_id=contact_id, customer_id=contact.customer_id,
-                    event_id=contact.event_id, channel=contact.channel.value,
-                    contacted_at=_stored(contacted_at), recorded_at=now.isoformat(),
-                    check_id=contact.check_id, contact_ref=contact.contact_ref,
-                ))
+                conn.execute(policy_contacts.insert().values(**made))
+                receipts.append(conn, policy_contacts, made, contact.customer_id, now)
         except IntegrityError as exc:
             # Lost a race with a concurrent confirmation of the same check or ref.
             if contact.contact_ref and (earlier := self._contact_by_ref(contact.contact_ref)):
@@ -900,3 +909,22 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+
+def receipted_tables() -> tuple[Table, ...]:
+    """Every table whose rows carry a receipt (src/ledger/receipts.py)."""
+    from .records import metadata as record_metadata
+
+    return (*metadata.tables.values(), *record_metadata.tables.values())
+
+
+def verify_receipts(log: PolicyCheckLog, trusted_public_key: str | None = None):
+    """Check every receipt, chain and signed root in a contract-check database."""
+    owners = {r["check_id"]: r["customer_id"] for r in log.all_check_owners()}
+
+    def owner(table_name: str, row: dict) -> str:
+        if table_name == "policy_hold_releases":
+            return owners.get(row["check_id"], "")
+        return row["customer_id"]
+
+    return receipts.verify(log.engine, receipted_tables(), owner, trusted_public_key)

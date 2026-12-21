@@ -80,6 +80,13 @@ and an unknown fact answers `cannot_check`, never `allowed`.
 
 Install it with `pip install "recura[mcp] @ git+https://github.com/Ojasvi-Poonia/Recura"`.
 
+**Make the record tamper-proof.** Every check, contact and operator record gets a
+receipt in a per-customer hash chain. `recura receipts sign` signs the chain heads with
+your Ed25519 key; publish the root anywhere you do not control, and `recura verify`
+proves offline that no row has been edited, dropped or slipped in since, even by whoever
+runs the database. Receipts hold hashes only. See
+[ADR 0011](docs/adr/0011-tamper-evident-receipts.md).
+
 **1. Audit an export.** No integration, no keys.
 
 ```bash
