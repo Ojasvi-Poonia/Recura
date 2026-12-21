@@ -91,12 +91,12 @@ para 454Y(4) "An employee / recovery agent shall contact / visit the borrower / 
 only between 08:00 hours and 19:00 hours"; 454Z(4) excessive or out-of-hours calling or
 messaging is a harsh practice; 454P call records kept six months. NBFCs: RBI/2026-27/230,
 paras 100Y(4), 100Z(4), 100P, 100Y(8).
-- [ ] `policy.yaml` quiet-hours comment and its provenance entry cite these with the
+- [x] `policy.yaml` quiet-hours comment and its provenance entry cite these with the
   effective date; the 2022 text is marked "not re-read". `binds: lender` and a note that
   coverage of automated nudges is unsettled.
-- [ ] Remove the TRAI 09:00-21:00 citation from the quiet-hours comment (`CLAUDE.md` §6,
+- [x] Remove the TRAI 09:00-21:00 citation from the quiet-hours comment (`CLAUDE.md` §6,
   finding 7): the 19:00 bound rests on RBI alone.
-- [ ] Do not add email to `require_registered_template` until 100Y(8) is transcribed
+- [x] Do not add email to `require_registered_template` until 100Y(8) is transcribed
   verbatim; record that as an open item.
 
 ### 1.6 Operator records

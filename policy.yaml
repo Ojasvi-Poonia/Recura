@@ -11,14 +11,20 @@ contact:
   max_per_customer_per_7d: 3
   min_hours_between: 24
 
-  # Contact window 09:00-19:00 IST = intersection of two binding regimes:
-  #   - TRAI TCCCPR: promotional commercial communication limited to 09:00-21:00.
-  #   - RBI Fair Practices Code direction on recovery agents (Aug 2022): contact with
-  #     borrowers only between 08:00-19:00, across ALL channels (call/SMS/WhatsApp/email);
-  #     ultimate responsibility for outsourced agents rests with the regulated entity.
-  # A payment-recovery nudge is causally a collections contact, so the stricter evening
-  # bound governs. NOTE: this is deliberately STRICTER than spec §6's draft
-  # value of 21:00 - see eval/CALIBRATION.md section 1.1. Checked 2026-08-26.
+  # Contact window 09:00-19:00 IST. The evening bound rests on RBI alone:
+  #   - RBI recovery directions, 2026 (issued 6 August 2026, in force 1 January 2027):
+  #     commercial banks RBI/2026-27/223 para 454Y(4), NBFCs RBI/2026-27/230 para
+  #     100Y(4): "An employee / recovery agent shall contact / visit the borrower /
+  #     guarantor only between 08:00 hours and 19:00 hours." Calling or messaging
+  #     excessively or outside those hours is a harsh practice (454Z(4) / 100Z(4)).
+  #     Binds the lender; whether an automated nudge counts is not settled.
+  #   - RBI Fair Practices Code direction on recovery agents (August 2022) set the same
+  #     08:00-19:00 window. Not re-read since 2026-08-26; which text to cite in the
+  #     transition is open (CLAUDE.md section 6, finding 4).
+  # A payment-recovery nudge is causally a collections contact, so this bound governs.
+  # TRAI's 09:00-21:00 promotional window is no longer cited: it was found only in
+  # vendor docs, not on a TRAI page (CLAUDE.md section 6, finding 7). The 09:00 start is
+  # an hour inside RBI's 08:00 and is kept as merchant policy. Checked 2026-12-21.
   quiet_hours:
     start: "19:00"
     end: "09:00"
