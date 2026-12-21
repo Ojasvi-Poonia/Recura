@@ -43,6 +43,7 @@ neutrality is the reason it exists.
 | Arm assignment on arrival, and an A/A check on live traffic | `src/assignment.py`, `make shadow-report` | Both arms untreated; no live test yet |
 | Contract check for other systems | `POST /policy/check` | Counts contacts from its own record and the caller's, whichever is stricter |
 | Contact record, judged against the contract | `POST /policy/contacts`, `make contact-export` | Single tenant; an allowed check holds the slot in one server process; `POST /policy/holds/{check_id}/release` gives it back early |
+| Sender contact-log audit | `make contact-audit`, `recura contact-audit` | Offline HTML and breach CSV; local HMAC pseudonyms; evaluates the live contract. Database comparison requires gate customer ids stored as the same pseudonyms |
 | Razorpay test-mode integration | `make tier1` | Verified against the live test API |
 | Gateways: Razorpay, Stripe, Cashfree, PhonePe, Juspay, Adyen, Braintree, Checkout.com | `/webhooks/{gateway}`, `config/psp/` | Every transcribed code translated, by test; Razorpay, Stripe and Cashfree post directly; only INR decided on |
 
@@ -85,7 +86,6 @@ otherwise.
 | **Simulated sends labelled as simulated** | `make eval` prints "Messages sent (simulated)", and README and RESULTS follow. The eval reference output moves by that label only, in its own commit with the reason stated |
 | **Assignment salt from configuration** | `make serve` reads the salt from the environment, records a salt version (never the value) with each arm, and warns at start-up when it is the public default |
 | **Serve the contract check without loading the decision stack** | `is_blocked` lives outside `agent.py`, the gate imports no language-model module, and the AST invariant covers the gate |
-| **Contact audit from a sender's own log** | `make contact-audit FILE=…` reads a neutral CSV (customer ref, channel, time, sender, template) and hashes ids locally with a per-deployment key. It reports each customer's hours, gap, 7-day and template breaches, and lists contacts with no prior allowed check when gate records exist. It writes HTML and CSV offline, and ships with a synthetic sample and tests |
 
 ### Next: current rules, installable, reachable from agents
 
