@@ -24,7 +24,9 @@ from zoneinfo import ZoneInfo
 
 import yaml
 
-MARKETS_PATH = Path(__file__).resolve().parents[1] / "config" / "markets.yaml"
+from .resources import data_path
+
+MARKETS_PATH = data_path("config", "markets.yaml")
 DEFAULT_MARKET = "IN"
 
 

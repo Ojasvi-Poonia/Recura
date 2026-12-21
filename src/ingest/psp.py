@@ -37,7 +37,9 @@ from typing import Any
 
 import yaml
 
-PROFILE_DIR = Path(__file__).resolve().parents[2] / "config" / "psp"
+from ..resources import data_path, data_root
+
+PROFILE_DIR = data_path("config", "psp")
 
 # Every column `to_risk_event` reads. A profile can redirect any of them; the ones it
 # does not mention are read under their own name.
@@ -112,7 +114,7 @@ def load_profile(key: str) -> PspProfile:
             keep_where={str(field): frozenset(str(v).lower() for v in accepted)
                         for field, accepted in (raw.get("keep_where") or {}).items()},
             amount_unit=unit,
-            published_codes=PROFILE_DIR.parents[1] / published if published else None,
+            published_codes=data_root() / published if published else None,
             ranges=tuple((int(r["from"]), int(r["to"]), str(r["reason"]))
                          for r in raw.get("ranges") or ()),
         )

@@ -65,11 +65,20 @@ BLOCK_SCENARIOS: dict[str, tuple] = {
         mk_state(attempts_this_mandate_cycle=2)),
     "retry.pre_debit_notification_hours": (
         mk_decision(action=ActionType.RETRY_NOW, source_type="mandate"), mk_state()),
+    "retry.upi_autopay.peak_hours": (   # NOW is 11:00 IST, inside 10:00-13:00
+        mk_decision(action=ActionType.RETRY_NOW, source_type="mandate"),
+        mk_state(method="upi")),
+    "retry.upi_autopay.max_attempts_per_sequence": (
+        mk_decision(action=ActionType.RETRY_SCHEDULED, source_type="mandate"),
+        mk_state(method="upi", attempts_this_mandate_cycle=4)),
     "contact.max_per_customer_per_7d": (mk_decision(), mk_state(contacts_last_7d=3)),
     "contact.min_hours_between": (
         mk_decision(), mk_state(contacts_last_7d=1, last_contact_at=NOW - timedelta(hours=1))),
     "contact.require_consent": (mk_decision(channel="whatsapp"), mk_state()),
     "contact.require_registered_template": (mk_decision(template_id=None), mk_state()),
+    "contact.reconsent_after_opt_out_days": (
+        mk_decision(purpose="consent_request"),
+        mk_state(opted_out=True, opted_out_at=NOW - timedelta(days=89))),
     # Read the limits from policy.yaml so scaling the contract cannot silently
     # stop these rules being exercised.
     "merchant.daily_action_budget": (
@@ -193,7 +202,8 @@ def test_verdict_is_immutable():
 
 
 def test_policy_yaml_has_no_unknown_top_level_sections():
-    assert set(load_policy()) == {"contact", "retry", "episode", "merchant", "escalation"}
+    assert set(load_policy()) == {"contact", "retry", "episode", "merchant", "escalation",
+                                  "provenance"}
 
 
 def test_evaluation_is_deterministic():
@@ -283,7 +293,8 @@ def test_every_declared_policy_term_has_an_evaluator():
             else:
                 yield path
 
-    declared = set(leaves(policy)) - set(INFORMATIONAL_TERMS)
+    declared = {t for t in leaves(policy) if not t.startswith("provenance.")}
+    declared -= set(INFORMATIONAL_TERMS)
     evaluated = set(rule_ids())
     orphans = {t for t in declared if t not in evaluated}
     assert not orphans, (
@@ -330,3 +341,59 @@ def test_a_future_scheduled_contact_gives_a_sensible_reason():
     reason = blocked["contact.min_hours_between"]
     assert "-" not in reason.split("h")[0], f"negative elapsed leaked into: {reason}"
     assert "scheduled" in reason
+
+
+# --- provenance and the pinned benchmark contract --------------------------
+
+VERIFIED_FIELDS = ("source", "url", "clause", "quote", "issued", "effective", "checked",
+                   "binds")
+
+
+def test_every_rule_says_where_it_comes_from():
+    """Every live rule is regulatory, operational or merchant policy, and a regulatory
+    one either cites its text in full or says what is still to be transcribed."""
+    provenance = load_policy()["provenance"]
+    assert set(provenance) == set(rule_ids()), (
+        f"no provenance: {sorted(set(rule_ids()) - set(provenance))}; "
+        f"provenance for no rule: {sorted(set(provenance) - set(rule_ids()))}")
+    for rule_id, entry in provenance.items():
+        assert entry.get("kind") in {"regulatory", "operational", "merchant"}, rule_id
+        if entry["kind"] != "regulatory":
+            continue
+        if entry.get("verified"):
+            missing = [f for f in VERIFIED_FIELDS if not str(entry.get(f) or "").strip()]
+            assert not missing, f"{rule_id}: verified but missing {missing}"
+            assert entry["url"].startswith("https://"), rule_id
+        else:
+            assert entry.get("source") and entry.get("todo"), (
+                f"{rule_id}: an unverified regulatory rule names its source and what is "
+                "still to be transcribed")
+
+
+def test_the_benchmark_runs_under_a_frozen_contract():
+    """`make eval` must not move when the live contract follows the law."""
+    from eval.run_batch import RunConfig
+    from src.policy.engine import load_benchmark_policy
+
+    assert RunConfig().policy is None, "None is what selects the frozen contract"
+    bench = load_benchmark_policy()
+    assert "provenance" not in bench
+    assert len(rule_ids(bench)) == 20, "the benchmark lists the 20 rules it was built with"
+
+
+def test_a_rule_whose_key_a_contract_lacks_is_not_in_that_contract():
+    from src.policy import engine
+
+    @engine.rule("test.absent_rule", needs=("test", "absent"))
+    def _never(ctx):  # pragma: no cover - must not be called
+        raise AssertionError("evaluated a rule the contract does not contain")
+
+    try:
+        policy = load_policy()
+        assert "test.absent_rule" not in rule_ids(policy)
+        verdict = evaluate(mk_decision(), mk_state(), NOW, policy)
+        assert "test.absent_rule" not in verdict.rules_evaluated
+        with_key = {**policy, "test": {"absent": 1}}
+        assert "test.absent_rule" in rule_ids(with_key)
+    finally:
+        engine._RULES[:] = [r for r in engine._RULES if r[0] != "test.absent_rule"]

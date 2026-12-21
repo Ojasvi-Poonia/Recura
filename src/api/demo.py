@@ -24,13 +24,13 @@ from pathlib import Path
 
 import numpy as np
 
-from src.act.provider import SimulatedProvider
-from src.agent import Agent
-from src.decide.bandit import PropensityModel
-from src.decide.providers import NullProvider, resolve_provider
-from src.market import get_market
-from src.models import ActionType, RiskEvent
-from src.policy.engine import EpisodeState, evaluate
+from ..act.provider import SimulatedProvider
+from ..agent import Agent
+from ..decide.bandit import PropensityModel
+from ..decide.providers import NullProvider, resolve_provider
+from ..market import get_market
+from ..models import ActionType, RiskEvent
+from ..policy.engine import EpisodeState, evaluate
 
 COHORT_PATH = Path(__file__).resolve().parents[2] / "data" / "cohort.json"
 

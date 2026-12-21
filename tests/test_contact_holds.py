@@ -46,10 +46,35 @@ def contact(at: datetime, **kw) -> ConfirmedContact:
     return ConfirmedContact.model_validate(base)
 
 
+TEST_CUSTOMERS = ("cust_1", "cust_2", "cust_other", "cust_someone_else")
+
+
+def consent_on_record(log, *customers, channel="sms"):
+    """Operator records now decide consent: a customer with no consent row has none."""
+    from src.policy.records import ConsentRecord
+
+    for customer_id in customers or TEST_CUSTOMERS:
+        log.records.consent(ConsentRecord(customer_id=customer_id, channel=channel,
+                                          status="given", at=NOW - timedelta(days=30)), NOW)
+        log.records.consent(ConsentRecord(customer_id=customer_id, channel="whatsapp",
+                                          status="given", at=NOW - timedelta(days=30)), NOW)
+
+
+def consent_via_api(client, auth, *customers):
+    for customer_id in customers or TEST_CUSTOMERS:
+        for channel in ("sms", "whatsapp"):
+            r = client.post("/records/consent", headers=auth, json={
+                "customer_id": customer_id, "channel": channel, "status": "given",
+                "at": (NOW - timedelta(days=30)).isoformat()})
+            assert r.status_code == 200, r.text
+
+
 @pytest.fixture
 def log(tmp_path):
     # A file, not :memory:, so that every thread in the concurrency test sees one database.
-    return PolicyCheckLog(create_engine(f"sqlite:///{tmp_path / 'holds.db'}", future=True))
+    log = PolicyCheckLog(create_engine(f"sqlite:///{tmp_path / 'holds.db'}", future=True))
+    consent_on_record(log)
+    return log
 
 
 def rules(result) -> list[str]:

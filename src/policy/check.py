@@ -23,6 +23,10 @@ caller. So a caller confirms each contact it actually made, and the check counts
 figure and the record disagree, the stricter one is used and the reply says the caller
 under-reported. A caller can make the answer more cautious; it cannot make it less.
 
+The same goes for consent, opt-out, debit attempts, pre-debit notices and the merchant's
+daily counters: they are read from operator records (src/policy/records.py) and the
+gate's own count, and the caller's report can only tighten them.
+
 A contact confirmed against an allowed check is "checked". A check covers only the
 contact it was asked about: the same event and channel, made between the check and the
 end of its hold. A contact confirmed without a check is still recorded and still
@@ -71,15 +75,16 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import Column, Integer, MetaData, String, Table, Text, create_engine, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
-from src.act.costs import direct_cost_paise
-from src.ledger.store import make_append_only
-from src.market import get_market
-from src.models import (
+from ..act.costs import direct_cost_paise
+from ..ledger import receipts
+from ..ledger.store import make_append_only
+from ..market import get_market
+from ..models import (
     ActionType,
     BlockedRule,
     Channel,
@@ -88,8 +93,9 @@ from src.models import (
     PolicyVerdict,
     SourceType,
 )
-from src.policy.engine import EpisodeState, _hhmm, _in_quiet_hours, evaluate, load_policy
-from src.taxonomy.mapping import classify
+from ..policy.engine import EpisodeState, _hhmm, _in_quiet_hours, evaluate, load_policy
+from ..policy.records import OperatorRecords, RecordsUsed, gate_counts_today
+from ..taxonomy.mapping import classify
 
 MAX_ID_LENGTH = 64
 CONTACT_WINDOW = timedelta(days=7)
@@ -170,6 +176,8 @@ class CustomerState(_Request):
     last_contact_at: datetime | None = None
     consented_channels: tuple[Channel, ...] = ()
     opted_out: bool = False
+    # When the customer opted out. Needed to judge a request for consent again.
+    opted_out_at: datetime | None = None
     attempts_made: int = Field(default=0, ge=0)
     attempts_this_mandate_cycle: int = Field(default=0, ge=0)
     pre_debit_notice_sent_at: datetime | None = None
@@ -193,10 +201,26 @@ class ProposedAction(_Request):
     # problem at all, and whether a retry can ever succeed.
     failure_reason: str | None = Field(default=None, max_length=MAX_ID_LENGTH)
     failure_source: str | None = Field(default=None, max_length=MAX_ID_LENGTH)
+    # The rail the failed payment was on (upi, card, emandate, ...). Rules for one rail,
+    # such as NPCI's UPI AutoPay limits, apply only when it is given.
+    method: str | None = Field(default=None, max_length=32)
+    # The mandate and its sequence number, for a mandate debit. With them, the attempt
+    # count and the pre-debit notice are read from the operator's records.
+    mandate_id: str | None = Field(default=None, min_length=1, max_length=MAX_ID_LENGTH)
+    sequence: int | None = Field(default=None, ge=0)
     channel: Channel | None = None
     template_id: str | None = Field(default=None, max_length=MAX_ID_LENGTH)
     scheduled_at: datetime | None = None
+    # "consent_request": this nudge asks the customer for consent again. Only a nudge can
+    # be one, and only the check accepts it; Recura's own loop never proposes one.
+    purpose: Literal["recovery", "consent_request"] = "recovery"
     customer: CustomerState = Field(default_factory=CustomerState)
+
+    @model_validator(mode="after")
+    def _only_a_nudge_asks_for_consent(self) -> ProposedAction:
+        if self.purpose == "consent_request" and self.action is not ActionType.NUDGE:
+            raise ValueError("purpose consent_request needs action NUDGE")
+        return self
 
 
 class ConfirmedContact(_Request):
@@ -220,6 +244,8 @@ class HistoryUsed(BaseModel):
     caller_under_reported: bool          # from confirmed contacts only, never from holds
     held_contacts: int = 0               # allowed by another check, not yet confirmed
     held_until: datetime | None = None   # when the last of those holds lapses
+    # What the operator's records said, when records are kept (src/policy/records.py).
+    records: RecordsUsed | None = None
 
 
 class CheckResult(BaseModel):
@@ -317,6 +343,8 @@ def verdict_for(proposal: ProposedAction, now: datetime,
         params["template_id"] = proposal.template_id
     if scheduled is not None:
         params["scheduled_at"] = scheduled.isoformat()
+    if proposal.purpose != "recovery":
+        params["purpose"] = proposal.purpose
 
     decision = Decision(
         event_id=proposal.event_id, failure_class=mapping.failure_class,
@@ -347,6 +375,8 @@ def verdict_for(proposal: ProposedAction, now: datetime,
         merchant_spend_today_paise=known.merchant_spend_today_paise,
         action_cost_paise=(direct_cost_paise(proposal.action, proposal.channel)
                            if priceable else 0),
+        method=proposal.method,
+        opted_out_at=_aware(known.opted_out_at),
     )
     return evaluate(decision, state, now, policy)
 
@@ -388,11 +418,26 @@ class PolicyCheckLog:
     _locks: tuple[threading.Lock, ...] = field(
         default_factory=lambda: tuple(threading.Lock() for _ in range(LOCK_STRIPES)),
         repr=False)
+    records: OperatorRecords = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
         metadata.create_all(self.engine)
         for table in metadata.tables:
             make_append_only(self.engine, table)
+        receipts.install(self.engine)
+        self.records = OperatorRecords(self.engine, turn=self.turn)
+
+    def checks_on_day_of(self, now: datetime) -> list[dict]:
+        """Every check asked within a day either side of `now`, for the gate's daily counts.
+
+        Filtered in Python because times are stored with their offsets; fine at pilot
+        volume, and an index on a UTC column comes with the move off SQLite."""
+        with self.engine.begin() as conn:
+            rows = conn.execute(select(policy_checks.c.checked_at, policy_checks.c.allowed,
+                                       policy_checks.c.action, policy_checks.c.request)
+                                ).mappings().all()
+        return [dict(r) for r in rows
+                if abs(datetime.fromisoformat(r["checked_at"]) - now) <= timedelta(days=1)]
 
     @contextmanager
     def turn(self, customer_id: str) -> Iterator[None]:
@@ -405,19 +450,25 @@ class PolicyCheckLog:
     def record(self, check_id: str, proposal: ProposedAction, verdict: PolicyVerdict,
                history: HistoryUsed, now: datetime, hold: Hold | None = None) -> None:
         """Write the check, and the slot it holds if it allowed a contact, together."""
+        asked = {"check_id": check_id, "checked_at": now.isoformat(),
+                 "event_id": proposal.event_id, "customer_id": proposal.customer_id,
+                 "action": proposal.action.value, "allowed": int(verdict.allowed),
+                 "blocked_rules": json.dumps([r.rule_id for r in verdict.rules_blocked]),
+                 "request": proposal.model_dump_json(),
+                 "history_used": history.model_dump_json()}
         with self.engine.begin() as conn:
-            conn.execute(policy_checks.insert().values(
-                check_id=check_id, checked_at=now.isoformat(),
-                event_id=proposal.event_id, customer_id=proposal.customer_id,
-                action=proposal.action.value, allowed=int(verdict.allowed),
-                blocked_rules=json.dumps([r.rule_id for r in verdict.rules_blocked]),
-                request=proposal.model_dump_json(),
-                history_used=history.model_dump_json(),
-            ))
+            conn.execute(policy_checks.insert().values(**asked))
+            receipts.append(conn, policy_checks, asked, proposal.customer_id, now)
             if hold is not None:
-                conn.execute(policy_holds.insert().values(
-                    check_id=check_id, customer_id=proposal.customer_id,
-                    due_at=_stored(hold.due_at), expires_at=_stored(hold.expires_at)))
+                held = {"check_id": check_id, "customer_id": proposal.customer_id,
+                        "due_at": _stored(hold.due_at), "expires_at": _stored(hold.expires_at)}
+                conn.execute(policy_holds.insert().values(**held))
+                receipts.append(conn, policy_holds, held, proposal.customer_id, now)
+
+    def all_check_owners(self) -> list[dict]:
+        with self.engine.begin() as conn:
+            return [dict(r) for r in conn.execute(
+                select(policy_checks.c.check_id, policy_checks.c.customer_id)).mappings()]
 
     def for_customer(self, customer_id: str) -> list[dict]:
         with self.engine.begin() as conn:
@@ -503,9 +554,10 @@ class PolicyCheckLog:
         lapsed = datetime.fromisoformat(expires)
         if lapsed <= now:
             return HoldReleased(check_id=check_id, status="already_lapsed", at=lapsed)
+        released = {"check_id": check_id, "released_at": _stored(now), "reason": reason}
         with self.engine.begin() as conn:
-            conn.execute(policy_hold_releases.insert().values(
-                check_id=check_id, released_at=_stored(now), reason=reason))
+            conn.execute(policy_hold_releases.insert().values(**released))
+            receipts.append(conn, policy_hold_releases, released, row["customer_id"], now)
         return HoldReleased(check_id=check_id, status="released", at=now)
 
     def _check_row(self, check_id: str) -> dict | None:
@@ -542,13 +594,13 @@ class PolicyCheckLog:
 
         contact_id = uuid.uuid4().hex
         try:
+            made = {"contact_id": contact_id, "customer_id": contact.customer_id,
+                    "event_id": contact.event_id, "channel": contact.channel.value,
+                    "contacted_at": _stored(contacted_at), "recorded_at": now.isoformat(),
+                    "check_id": contact.check_id, "contact_ref": contact.contact_ref}
             with self.engine.begin() as conn:
-                conn.execute(policy_contacts.insert().values(
-                    contact_id=contact_id, customer_id=contact.customer_id,
-                    event_id=contact.event_id, channel=contact.channel.value,
-                    contacted_at=_stored(contacted_at), recorded_at=now.isoformat(),
-                    check_id=contact.check_id, contact_ref=contact.contact_ref,
-                ))
+                conn.execute(policy_contacts.insert().values(**made))
+                receipts.append(conn, policy_contacts, made, contact.customer_id, now)
         except IntegrityError as exc:
             # Lost a race with a concurrent confirmation of the same check or ref.
             if contact.contact_ref and (earlier := self._contact_by_ref(contact.contact_ref)):
@@ -698,10 +750,74 @@ def _slot_held(holds: list[Hold]) -> BlockedRule:
                 f"check is released."))
 
 
+def _with_records(proposal: ProposedAction, log: PolicyCheckLog | None,
+                  now: datetime) -> tuple[ProposedAction, RecordsUsed | None]:
+    """The proposal with each record-covered fact replaced by the stricter of the record
+    and the caller's report. With no record kept, the caller's report stands."""
+    if log is None:
+        return proposal, None
+    known, records, who = proposal.customer, log.records, proposal.customer_id
+
+    recorded_consent = records.consented_channels(who, now)
+    consented = tuple(c for c in known.consented_channels if c in recorded_consent)
+    recorded_out, recorded_out_at = records.opted_out(who, now)
+    out_at = max((t for t in (_aware(known.opted_out_at), recorded_out_at) if t is not None),
+                 default=None)
+    on_event, on_sequence = records.attempts(who, proposal.event_id, proposal.mandate_id,
+                                             proposal.sequence, now)
+    caller_notice = _aware(known.pre_debit_notice_sent_at)
+    recorded_notice = (records.last_notice(who, proposal.mandate_id, proposal.sequence, now)
+                       if proposal.mandate_id else None)
+    # A notice counts only if it is on record; a later claim by the caller only delays.
+    notice = (None if recorded_notice is None
+              else max(recorded_notice, caller_notice) if caller_notice else recorded_notice)
+    actions, spend, escalations = gate_counts_today(log.checks_on_day_of(now), now)
+
+    looser = []
+    if set(known.consented_channels) - set(recorded_consent):
+        looser.append("consented_channels")
+    if recorded_out and not known.opted_out:
+        looser.append("opted_out")
+    if on_event > known.attempts_made:
+        looser.append("attempts_made")
+    if on_sequence is not None and on_sequence > known.attempts_this_mandate_cycle:
+        looser.append("attempts_this_mandate_cycle")
+    if caller_notice is not None and (recorded_notice is None or caller_notice < recorded_notice):
+        looser.append("pre_debit_notice_sent_at")
+    for name, gate in (("merchant_actions_today", actions),
+                       ("merchant_spend_today_paise", spend),
+                       ("escalations_today", escalations)):
+        if gate > getattr(known, name):
+            looser.append(name)
+
+    used = RecordsUsed(
+        consented_channels=recorded_consent, opted_out=recorded_out,
+        opted_out_at=recorded_out_at, attempts_made=on_event,
+        attempts_this_mandate_cycle=on_sequence, pre_debit_notice_sent_at=recorded_notice,
+        gate_actions_today=actions, gate_spend_today_paise=spend,
+        gate_escalations_today=escalations, caller_looser_on=tuple(looser))
+    merged = known.model_copy(update={
+        "consented_channels": consented,
+        "opted_out": known.opted_out or recorded_out,
+        "opted_out_at": out_at,
+        "attempts_made": max(known.attempts_made, on_event),
+        "attempts_this_mandate_cycle": max(known.attempts_this_mandate_cycle,
+                                           on_sequence or 0),
+        "pre_debit_notice_sent_at": notice,
+        "merchant_actions_today": max(known.merchant_actions_today, actions),
+        "merchant_spend_today_paise": max(known.merchant_spend_today_paise, spend),
+        "escalations_today": max(known.escalations_today, escalations),
+    })
+    return proposal.model_copy(update={"customer": merged}), used
+
+
 def _verdict(proposal: ProposedAction, log: PolicyCheckLog | None, now: datetime,
              policy: dict | None) -> tuple[PolicyVerdict, HistoryUsed]:
+    proposal, records = _with_records(proposal, log, now)
     holds = log.holds(proposal.customer_id, now) if log is not None else []
     history = _history_used(proposal, log, now, holds)
+    if records is not None:
+        history = history.model_copy(update={"records": records})
     verdict = verdict_for(_given(proposal, history), now, policy)
     if verdict.allowed or not holds:
         return verdict, history
@@ -793,3 +909,22 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+
+def receipted_tables() -> tuple[Table, ...]:
+    """Every table whose rows carry a receipt (src/ledger/receipts.py)."""
+    from .records import metadata as record_metadata
+
+    return (*metadata.tables.values(), *record_metadata.tables.values())
+
+
+def verify_receipts(log: PolicyCheckLog, trusted_public_key: str | None = None):
+    """Check every receipt, chain and signed root in a contract-check database."""
+    owners = {r["check_id"]: r["customer_id"] for r in log.all_check_owners()}
+
+    def owner(table_name: str, row: dict) -> str:
+        if table_name == "policy_hold_releases":
+            return owners.get(row["check_id"], "")
+        return row["customer_id"]
+
+    return receipts.verify(log.engine, receipted_tables(), owner, trusted_public_key)

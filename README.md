@@ -51,6 +51,42 @@ The benchmark below is synthetic, and there is a limit to what synthetic data ca
 So the repo also reads yours. Each step asks for a little more trust than the last,
 and none of them contacts a customer.
 
+**0. Or install the command.** No clone needed. Not on PyPI yet, so install from GitHub:
+
+```bash
+pip install "recura @ git+https://github.com/Ojasvi-Poonia/Recura"
+recura classify --gateway stripe --code insufficient_funds
+recura check --action RETRY_NOW --source mandate --method upi --amount 49900
+recura rules status          # every rule, its kind and its citation
+recura audit charges.json --psp stripe
+```
+
+`recura check` takes the proposed action only, never facts about the customer. With
+`--db` it reads the operator's records (consent, opt-out, debit attempts, pre-debit
+notices); every rule whose facts nobody recorded answers **cannot check** (exit 3),
+which is never an allowance. v0.x interfaces are unstable until 1.0.
+
+**Let an AI agent ask first.** Gateways now ship recovery agents, and any agent with
+tools can retry a payment or message a customer. `recura mcp` is an MCP server such an
+agent calls before it acts: `classify_failure`, `check_action` and `preview_decision`.
+`check_action` takes the proposed action only; the agent cannot tell it the customer
+consented or has not paid. Those facts come from the operator's records or stay unknown,
+and an unknown fact answers `cannot_check`, never `allowed`.
+
+```json
+{ "mcpServers": { "recura": {
+    "command": "recura", "args": ["mcp", "--db", "sqlite:///recura_shadow.db"] } } }
+```
+
+Install it with `pip install "recura[mcp] @ git+https://github.com/Ojasvi-Poonia/Recura"`.
+
+**Make the record tamper-proof.** Every check, contact and operator record gets a
+receipt in a per-customer hash chain. `recura receipts sign` signs the chain heads with
+your Ed25519 key; publish the root anywhere you do not control, and `recura verify --public-key <hex>`
+proves offline that no row has been edited, dropped or slipped in since, even by whoever
+runs the database. Receipts hold hashes only. See
+[ADR 0011](docs/adr/0011-tamper-evident-receipts.md).
+
 **1. Audit an export.** No integration, no keys.
 
 ```bash
@@ -354,7 +390,7 @@ For every rupee at risk, five steps, 1–5 times across up to 21 days:
 | **1 Triage** | Is this recoverable at all? | 31 of 115 Razorpay error codes are *merchant* bugs, not customer failures |
 | **2 Diagnose** | What went wrong? | **LLM proposes** — returns a distribution, not a label |
 | **3 Decide** | Which action maximises expected value? | **Maths decides** — argmax over ~12 candidates |
-| **4 Govern** | Am I permitted to? | **Policy vetoes** — 20 deterministic rules the model cannot read |
+| **4 Govern** | Am I permitted to? | **Policy vetoes** — 23 deterministic rules the model cannot read (the benchmark runs the frozen 20) |
 | **5 Learn** | Did it work? | Beta posteriors, Thompson-sampled, soft credit across the belief |
 
 ```
@@ -613,7 +649,7 @@ src/
   models.py           domain model; integer paise, frozen, extra="forbid"
   taxonomy/           115 Razorpay reason codes -> failure class + triage
   decide/             EV, Thompson sampling, LLM diagnosis, context multipliers, preview priors
-  policy/             20 deterministic rules; the LLM cannot import this;
+  policy/             23 deterministic rules; the LLM cannot import this;
                       check.py puts another system's action to the same contract
   act/                provider adapters, cost model, DLT messaging, voice
   ledger/             append-only, enforced by DB triggers
@@ -637,8 +673,10 @@ demo/                 webhook and shadow-mode scripts, Hinglish voice samples
 | [`docs/adr/`](docs/adr/) | Decision records — why no framework, why EV over rules |
 | [`docs/PSP_PROFILES.md`](docs/PSP_PROFILES.md) | Reading another gateway's export; adding a profile |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | What is built, what is not, and what comes next |
+| [`docs/DATA_HANDLING.md`](docs/DATA_HANDLING.md) | What a deployment stores, where, and what never leaves the machine |
+| [`SECURITY.md`](SECURITY.md) | How to report a vulnerability, and what counts as one |
 
-**876 tests** as of 2026-12-01. Run `make test`.
+**1,038 tests** as of 2026-12-21. Run `make test`.
 
 ---
 

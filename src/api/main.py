@@ -37,13 +37,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 
-from src.agent import is_blocked
-from src.assignment import SALT_ENV, salt_from_env
-from src.clock import SystemClock
-from src.ingest.gateways import gateways, get_gateway, secret_env, secret_for
-from src.ingest.webhook import IdempotencyStore, IngestResult, Outcome
-from src.ledger.store import Ledger
-from src.policy.check import (
+from ..agent import is_blocked
+from ..assignment import SALT_ENV, salt_from_env
+from ..clock import SystemClock
+from ..ingest.gateways import gateways, get_gateway, secret_env, secret_for
+from ..ingest.webhook import IdempotencyStore, IngestResult, Outcome
+from ..ledger.store import Ledger
+from ..policy.check import (
     MAX_ID_LENGTH,
     MAX_REASON_LENGTH,
     CheckResult,
@@ -58,7 +58,15 @@ from src.policy.check import (
     ProposedAction,
     check,
 )
-from src.shadow import ShadowEpisode, ShadowRecorder, ShadowSummary, read_episode
+from ..policy.records import (
+    ConsentRecord,
+    DebitAttemptRecord,
+    OptOutRecord,
+    PreDebitNoticeRecord,
+    RecordRejected,
+    RecordStored,
+)
+from ..shadow import ShadowEpisode, ShadowRecorder, ShadowSummary, read_episode
 
 WEBHOOK_SECRET_ENV = "RAZORPAY_WEBHOOK_SECRET"
 SHADOW_DB_ENV = "RECURA_SHADOW_DB"
@@ -396,3 +404,40 @@ def customer_contacts(
 ) -> list[ContactEntry]:
     """Every recorded contact for one customer, each judged against the contract."""
     return log.contacts(customer_id)
+
+
+# -- operator records: the facts a verdict rests on (src/policy/records.py) ----------
+
+def _write_record(write, record) -> RecordStored:
+    try:
+        return write(record, _clock.now())
+    except RecordRejected as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.post("/records/consent", response_model=RecordStored,
+          dependencies=[Depends(require_api_key)])
+def record_consent(record: ConsentRecord, log: CheckLogDep) -> RecordStored:
+    """A consent given or withdrawn on one channel. A withdrawal is a new row."""
+    return _write_record(log.records.consent, record)
+
+
+@app.post("/records/opt-out", response_model=RecordStored,
+          dependencies=[Depends(require_api_key)])
+def record_opt_out(record: OptOutRecord, log: CheckLogDep) -> RecordStored:
+    """The customer asked not to be contacted."""
+    return _write_record(log.records.opt_out, record)
+
+
+@app.post("/records/debit-attempts", response_model=RecordStored,
+          dependencies=[Depends(require_api_key)])
+def record_debit_attempt(record: DebitAttemptRecord, log: CheckLogDep) -> RecordStored:
+    """A debit attempt made, with its mandate and sequence number when it is a mandate."""
+    return _write_record(log.records.debit_attempt, record)
+
+
+@app.post("/records/pre-debit-notices", response_model=RecordStored,
+          dependencies=[Depends(require_api_key)])
+def record_pre_debit_notice(record: PreDebitNoticeRecord, log: CheckLogDep) -> RecordStored:
+    """A pre-debit notice sent to the customer for a mandate."""
+    return _write_record(log.records.pre_debit_notice, record)

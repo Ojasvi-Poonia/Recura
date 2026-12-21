@@ -17,6 +17,7 @@ from src.clock import IST, VirtualClock
 from src.ledger.store import Ledger
 from src.models import ActionType, RiskEvent
 from src.policy.check import PolicyCheckLog, ProposedAction, check, verdict_for
+from src.policy.engine import rule_ids
 from src.shadow import ShadowRecorder
 
 NOW = datetime(2026, 3, 10, 11, 0, tzinfo=IST)        # a Tuesday, inside contact hours
@@ -44,7 +45,7 @@ def test_a_consented_templated_message_in_contact_hours_is_allowed():
     result = check(proposal(), NOW)
 
     assert result.allowed and result.blocked_by == () and result.send_at is None
-    assert result.rules_evaluated == 20
+    assert result.rules_evaluated == len(rule_ids())
 
 
 @pytest.mark.parametrize("change, rule", [

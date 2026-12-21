@@ -6,8 +6,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from datetime import datetime
 
-from src.ingest.signature import EVENT_ID_HEADER, SIGNATURE_HEADER, verify
-from src.ingest.webhook import IngestResult, normalise
+from ...ingest.signature import EVENT_ID_HEADER, SIGNATURE_HEADER, verify
+from ...ingest.webhook import IngestResult, normalise
 
 
 class RazorpayGateway:

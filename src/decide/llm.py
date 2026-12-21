@@ -45,14 +45,15 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
-from src.models import ErrorObject, FailureClass, RiskEvent
-from src.decide.providers import LLMProvider, NullProvider, resolve_provider
-from src.taxonomy.mapping import ReasonMapping
+from ..decide.providers import LLMProvider, NullProvider, resolve_provider
+from ..models import ErrorObject, FailureClass, RiskEvent
+from ..resources import data_path
+from ..taxonomy.mapping import ReasonMapping
 
 MODEL = "claude-opus-5"          # pinned; see section 2
 MAX_TOKENS = 1024
 PROMPT_PATH = Path(__file__).resolve().parent / "prompts" / "root_cause.md"
-FIXTURES_DIR = Path(__file__).resolve().parents[2] / "fixtures"
+FIXTURES_DIR = data_path("fixtures")
 
 # Razorpay's own "exact reason not communicated" codes - the taxonomy is blind here.
 OPAQUE_REASONS = frozenset(

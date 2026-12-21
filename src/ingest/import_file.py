@@ -44,17 +44,17 @@ from datetime import datetime
 from pathlib import Path
 from typing import NamedTuple
 
-from src.clock import IST
-from src.ingest.psp import ProfileError, PspProfile, is_failure, load_profile, translate
-from src.market import get_market
-from src.models import (
+from ..clock import IST
+from ..ingest.psp import ProfileError, PspProfile, is_failure, load_profile, translate
+from ..market import get_market
+from ..models import (
     Channel,
     CustomerHistory,
     ErrorObject,
     MerchantContext,
     RiskEvent,
 )
-from src.taxonomy.mapping import MAPPING, classify
+from ..taxonomy.mapping import MAPPING, classify
 
 REQUIRED = ("event_id", "amount", "failed_at")
 SOURCE_TYPES = {"payment", "checkout", "mandate", "invoice"}
@@ -339,7 +339,7 @@ def main() -> None:
     print(f"\n  AT RISK                {market.money(total)}  across {len(events):,} events")
 
     if args.decide:
-        from src.agent import Agent, is_blocked
+        from ..agent import Agent, is_blocked
 
         agent = Agent.for_preview()
         print(f"\n{rule}\n  WHAT THE AGENT WOULD DO  (first {args.limit}; nothing is sent)\n{rule}")

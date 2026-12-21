@@ -15,14 +15,14 @@ from __future__ import annotations
 
 import csv
 from dataclasses import dataclass, replace
-from pathlib import Path
 
-from src.models import ErrorObject, FailureClass, Recoverability
+from ..models import ErrorObject, FailureClass, Recoverability
+from ..resources import data_path
 
 FC = FailureClass
 RC = Recoverability
 
-REASONS_CSV = Path(__file__).resolve().parents[2] / "data" / "razorpay_error_reasons.csv"
+REASONS_CSV = data_path("data", "razorpay_error_reasons.csv")
 
 
 @dataclass(frozen=True)

@@ -53,11 +53,11 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from src.ingest.gateways import signing
-from src.ingest.import_file import ImportError_, _parse_time, to_risk_event
-from src.ingest.psp import is_failure, load_profile, translate
-from src.ingest.webhook import MAX_KEY_LENGTH, IngestResult, Outcome
-from src.market import get_market
+from ...ingest.gateways import signing
+from ...ingest.import_file import ImportError_, _parse_time, to_risk_event
+from ...ingest.psp import is_failure, load_profile, translate
+from ...ingest.webhook import MAX_KEY_LENGTH, IngestResult, Outcome
+from ...market import get_market
 
 SIGNATURE_HEADER = "x-webhook-signature"
 TIMESTAMP_HEADER = "x-webhook-timestamp"

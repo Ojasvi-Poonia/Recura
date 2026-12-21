@@ -194,7 +194,7 @@ instrument to retry.
 
 ### The contract is a file a merchant could sign
 
-`policy.yaml` is 20 rules, each returning pass or block **with a human-readable reason**,
+`policy.yaml` is 23 rules (the benchmark runs a frozen copy with 20, `config/benchmark_policy.yaml`), each returning pass or block **with a human-readable reason**,
 and each grounded in a citation with the date checked. The contact window is the
 intersection of TRAI's messaging rules and RBI's Fair Practices Code — 09:00–19:00,
 stricter than either alone. Pre-debit notification cites RBI's E-Mandate Framework 2026,

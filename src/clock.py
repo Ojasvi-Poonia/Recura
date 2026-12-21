@@ -20,7 +20,7 @@ def tz_for(market_code: str = "IN") -> ZoneInfo:
     silently send a message at 03:00 local time and breach the local equivalent of the
     rule we were trying to honour.
     """
-    from src.market import get_market
+    from .market import get_market
     return get_market(market_code).timezone
 
 

@@ -28,7 +28,14 @@ from src.policy.check import (
     check,
     export_contacts,
 )
-from tests.test_contact_holds import NOW, contact, proposal, rules
+from tests.test_contact_holds import (
+    NOW,
+    consent_on_record,
+    consent_via_api,
+    contact,
+    proposal,
+    rules,
+)
 
 API_KEY = "key_release_test"
 AUTH = {"Authorization": f"Bearer {API_KEY}"}
@@ -36,7 +43,9 @@ AUTH = {"Authorization": f"Bearer {API_KEY}"}
 
 @pytest.fixture
 def log(tmp_path):
-    return PolicyCheckLog(create_engine(f"sqlite:///{tmp_path / 'release.db'}", future=True))
+    log = PolicyCheckLog(create_engine(f"sqlite:///{tmp_path / 'release.db'}", future=True))
+    consent_on_record(log)
+    return log
 
 
 # -- ordering ----------------------------------------------------------------------
@@ -230,7 +239,9 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(api, "_clock", VirtualClock(NOW))
     api._recorder_for.cache_clear()
     api._check_log_for.cache_clear()
-    yield TestClient(api.app)
+    client = TestClient(api.app)
+    consent_via_api(client, AUTH)
+    yield client
     api._recorder_for.cache_clear()
     api._check_log_for.cache_clear()
 

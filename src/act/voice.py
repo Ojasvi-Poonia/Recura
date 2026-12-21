@@ -29,7 +29,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from src.act.messaging import RenderedMessage, voice_script
+from ..act.messaging import RenderedMessage, voice_script
 
 AUDIO_DIR = Path(__file__).resolve().parents[2] / "demo" / "audio"
 
@@ -96,9 +96,9 @@ def synthesise(message: RenderedMessage, out_dir: Path = AUDIO_DIR,
 
 
 def main() -> None:
-    from src.models import Channel, FailureClass
+    from ..models import Channel, FailureClass
 
-    from src.act.messaging import render
+    from ..act.messaging import render
 
     slots = {"name": "Priya", "amount": "Rs 2,499", "merchant": "Acme Foods",
              "link": "https://rzp.io/i/demo", "rail": "UPI", "days": "45"}

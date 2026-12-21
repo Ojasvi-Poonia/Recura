@@ -18,7 +18,7 @@ from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict
 
-from src.models import ActionResult, ActionType, Channel
+from ..models import ActionResult, ActionType, Channel
 
 
 # The instrument identifier Razorpay uses, by rail. Module-level rather than a class
@@ -113,17 +113,17 @@ class SimulatedProvider:
                             cost_paise=cost, simulated=True)
 
     def retry_payment(self, event_id, amount_paise, idempotency_key):
-        from src.act.costs import direct_cost_paise
+        from ..act.costs import direct_cost_paise
         return self._record(event_id, ActionType.RETRY_NOW, idempotency_key,
                             direct_cost_paise(ActionType.RETRY_NOW))
 
     def switch_method(self, event_id, suggested_rail, idempotency_key):
-        from src.act.costs import direct_cost_paise
+        from ..act.costs import direct_cost_paise
         return self._record(event_id, ActionType.SWITCH_METHOD, idempotency_key,
                             direct_cost_paise(ActionType.SWITCH_METHOD))
 
     def send_nudge(self, event_id, channel, template_id, language, idempotency_key):
-        from src.act.costs import direct_cost_paise
+        from ..act.costs import direct_cost_paise
         return self._record(event_id, ActionType.NUDGE, idempotency_key,
                             direct_cost_paise(ActionType.NUDGE, channel))
 

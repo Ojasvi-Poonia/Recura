@@ -32,18 +32,18 @@ from typing import Protocol
 
 import numpy as np
 
-from src.act.costs import attention_cost_paise, direct_cost_paise
-from src.act.provider import Downtime, SimulatedProvider, idempotency_key
-from src.clock import IST
-from src.decide.bandit import SOURCE_WEIGHT, DiagnosisSource, PropensityModel
-from src.decide.ev import DecisionContext, choose, score_candidates
-from src.decide.llm import ProposalSource, propose_root_cause
-from src.decide.providers import LLMProvider, NullProvider
-from src.act.messaging import TemplateViolation
-from src.act.messaging import render as render_message
-from src.ledger.store import Ledger, make_entry
-from src.market import Market, get_market
-from src.models import (
+from .act.costs import attention_cost_paise, direct_cost_paise
+from .act.provider import Downtime, SimulatedProvider, idempotency_key
+from .clock import IST
+from .decide.bandit import SOURCE_WEIGHT, DiagnosisSource, PropensityModel
+from .decide.ev import DecisionContext, choose, score_candidates
+from .decide.llm import ProposalSource, propose_root_cause
+from .decide.providers import LLMProvider, NullProvider
+from .act.messaging import TemplateViolation
+from .act.messaging import render as render_message
+from .ledger.store import Ledger, make_entry
+from .market import Market, get_market
+from .models import (
     ActionType,
     Channel,
     Decision,
@@ -52,8 +52,8 @@ from src.models import (
     Recoverability,
     RiskEvent,
 )
-from src.policy.engine import EpisodeState, evaluate, load_policy
-from src.taxonomy.mapping import classify
+from .policy.engine import EpisodeState, evaluate, load_policy
+from .taxonomy.mapping import classify
 
 MAX_DECISIONS = 5           # section 1: "typically 1-5 decisions"
 # When the loop looks again. After a refusal or a block nothing happened, so the next
@@ -217,8 +217,8 @@ class Agent:
         It starts from the capped benchmark priors rather than Beta(1, 1), because with
         every cell at 0.5 no action can beat doing nothing (src/decide/priors.py).
         """
-        from src.decide.priors import load_benchmark_priors
-        from src.decide.providers import resolve_provider
+        from .decide.priors import load_benchmark_priors
+        from .decide.providers import resolve_provider
 
         return cls(model=load_benchmark_priors(), llm_provider=resolve_provider(),
                    allow_network=False, explore=False)
@@ -391,6 +391,7 @@ class Agent:
             pre_debit_notice_sent_at=pre_debit_notice_at,
             last_contact_at=self._last_contact_at(event.customer_id),
             consented_channels=history.consented_channels,
+            method=event.method,
             opted_out=history.opted_out,
             merchant_actions_today=budget.actions,
             merchant_spend_today_paise=budget.spend_paise,
@@ -553,6 +554,7 @@ class Agent:
                 last_contact_at=self._last_contact_at(event.customer_id),
                 pre_debit_notice_sent_at=pre_debit_notice_at,
                 consented_channels=history.consented_channels,
+                method=event.method,
                 # Seed from the INBOUND record, not just from opt-outs we caused this
                 # episode. A customer who unsubscribed last month arrives with
                 # opted_out=True, and contacting them is the exact thing the rule

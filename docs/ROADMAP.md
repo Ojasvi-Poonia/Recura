@@ -29,7 +29,11 @@ neutrality is the reason it exists.
 | Capability | Entry point | State |
 |---|---|---|
 | Decision loop: triage, diagnose, decide, govern, learn | `src/agent.py` | Measured on a synthetic cohort only |
-| Policy contract, 20 rules, outside the model's reach | `policy.yaml`, `src/policy/` | Every rule has a test proving it blocks |
+| Policy contract, 23 rules, outside the model's reach | `policy.yaml`, `src/policy/` | Every rule has a test proving it blocks and a provenance entry; the benchmark runs a frozen 20-rule copy |
+| Operator records | `POST /records/*`, `src/policy/records.py` | Consent, opt-out, debit attempts and pre-debit notices; the stricter of record and caller wins |
+| `recura` command and package | `pip install` from GitHub, `src/cli.py` | `classify`, `check`, `rules status`, `audit`, `serve`; CI installs the wheel on three OSes. Not on PyPI yet |
+| Advisory MCP server | `recura mcp`, `src/mcp_server.py` | Takes proposals only; unknown facts answer `cannot_check` |
+| Tamper-evident receipts | `recura receipts sign`, `recura verify` | Per-customer hash chains, Ed25519-signed roots; contract-check tables only |
 | Append-only ledger | `src/ledger/` | Database triggers; proven on SQLite only (see "Now") |
 | Benchmark with holdout, A/A, placebo, ablations, sweep, replay | `make eval` and friends | Byte-identical across runs |
 | Bring-your-own-data import and audit report | `make import`, `make audit` | Eight gateway profiles; export mapping is partial for Braintree and Juspay (see `GATEWAYS.md`) |
@@ -48,27 +52,18 @@ Stated plainly, because each one changes what the benchmark number means or who 
 the code.
 
 - **No real-world result.** Every lift figure in the README comes from a simulator.
-- **Not installable.** The only way in is `git clone` and `make`: no package, no `recura`
-  command, no service image.
+- **Not on PyPI.** `pip install` works from GitHub and gives the `recura` command; there is
+  no PyPI release or service image yet.
 - **Append-only is proven on SQLite only.** On other databases, a trigger that fails to
   install is not yet reported.
-- **The check trusts the caller for most facts.** Contact history is the stricter of the
-  record and the caller's report. Consent, opt-out, attempt counts, the pre-debit notice
-  time, payment and dispute status, and the merchant's daily counters come from the caller.
-- **The contract omits three rules.**
-  - NPCI's UPI consolidated circular (18 September 2026; press reports date the same limits
-    to a circular of 21 May 2025) limits AutoPay to one attempt and three retries per
-    mandate, outside peak hours. The cap is already inside it; the peak-hour rule is not.
-  - RBI's recovery directions for banks, NBFCs and other regulated lenders (issued
-    6 August 2026, in force 1 January 2027) set an 08:00–19:00 contact window and name
-    excessive or out-of-hours calling and messaging as harsh practices. `policy.yaml`'s
-    09:00–19:00 sits inside the window, but the new text is not cited yet. The directions
-    bind the lender and speak of an "employee / recovery agent"; whether they reach an
-    automated nudge is unsettled.
-  - TRAI's Second Amendment (12 February 2025) bars seeking consent again for 90 days after
-    an opt-out.
-- **The assignment salt is fixed and public.** Fine for shadow mode, which treats no one;
-  not for holding out a real sender's customers.
+- **The check still trusts the caller for four facts.** Payment, dispute, late
+  authorisation and broken promise to pay have no record yet. Everything else is the
+  stricter of the operator's records and the caller's report (`docs/DATA_HANDLING.md`).
+- **Three India rules are new and partly transcribed.** NPCI's UPI AutoPay limits, TRAI's
+  90-day re-consent bar and the RBI 2026 contact-window citation are in `policy.yaml`
+  with verbatim quotes. Consent, template and opt-out rules still cite TRAI without a
+  transcribed clause (`verified: false`), and whether RBI's directions reach an
+  automated nudge is unsettled.
 - **Single tenant.** One contract, one cost file, one set of posteriors.
 - **Shadow mode does not learn**, and it joins subscription failures to later charges only
   when both payloads carry the subscription id.
@@ -93,6 +88,10 @@ otherwise.
 | **Contact audit from a sender's own log** | `make contact-audit FILE=…` reads a neutral CSV (customer ref, channel, time, sender, template) and hashes ids locally with a per-deployment key. It reports each customer's hours, gap, 7-day and template breaches, and lists contacts with no prior allowed check when gate records exist. It writes HTML and CSV offline, and ships with a synthetic sample and tests |
 
 ### Next: current rules, installable, reachable from agents
+
+Pinned rule packs, the India rules, operator records, the package and command, and the
+advisory MCP server landed on 2026-12-21; step-by-step status and what remains of each is
+in [`docs/plans/pilot-readiness.md`](plans/pilot-readiness.md).
 
 | Item | Done when |
 |---|---|

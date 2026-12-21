@@ -32,8 +32,8 @@ from sqlalchemy import (
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.exc import DBAPIError
 
-from src.clock import SystemClock
-from src.models import LedgerEntry
+from ..clock import SystemClock
+from ..models import LedgerEntry
 
 metadata = MetaData()
 

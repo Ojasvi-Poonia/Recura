@@ -146,10 +146,11 @@ def check_aa_test() -> Check:
     from src.agent import Agent
     from src.decide.bandit import PropensityModel
     from src.decide.providers import NullProvider
+    from src.policy.engine import load_benchmark_policy
 
     agent = Agent(model=PropensityModel(), llm_provider=NullProvider(),
                   executor=SimulatedProvider(), rng=np.random.default_rng(20260826),
-                  allow_network=False)
+                  allow_network=False, policy=load_benchmark_policy())
     results = []
     for event, arm in cohort:
         if arm != "treatment":
@@ -272,7 +273,7 @@ def check_contact_contract() -> Check:
     from datetime import timedelta
 
     from src.agent import Agent
-    from src.policy.engine import load_policy
+    from src.policy.engine import load_benchmark_policy
 
     log: dict[str, list] = collections.defaultdict(list)
     original = Agent._record_contact
@@ -287,7 +288,7 @@ def check_contact_contract() -> Check:
     finally:
         Agent._record_contact = original
 
-    policy = load_policy()
+    policy = load_benchmark_policy()
     cap = policy["contact"]["max_per_customer_per_7d"]
     min_hours = policy["contact"]["min_hours_between"]
 

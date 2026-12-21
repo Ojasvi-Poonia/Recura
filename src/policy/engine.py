@@ -20,13 +20,12 @@ from datetime import datetime, time, timedelta
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable
+from zoneinfo import ZoneInfo
 
 import yaml
 
-from zoneinfo import ZoneInfo
-
-from src.market import get_market
-from src.models import (
+from ..market import get_market
+from ..models import (
     ActionType,
     BlockedRule,
     Channel,
@@ -34,17 +33,29 @@ from src.models import (
     FailureClass,
     PolicyVerdict,
 )
+from ..resources import data_path
 
-POLICY_PATH = Path(__file__).resolve().parents[2] / "policy.yaml"
+POLICY_PATH = data_path("policy.yaml")
+# The contract the benchmark runs under, frozen. policy.yaml follows the law as it changes;
+# this copy does not, so `make eval` cannot move when a new rule lands in the live contract.
+BENCHMARK_POLICY_PATH = data_path("config", "benchmark_policy.yaml")
 
 CONTACT_ACTIONS = {ActionType.NUDGE, ActionType.ESCALATE_HUMAN}
 RETRY_ACTIONS = {ActionType.RETRY_NOW, ActionType.RETRY_SCHEDULED, ActionType.SWITCH_METHOD}
+# A nudge whose purpose is to ask for consent again. Only another system proposes one,
+# through the contract check; Recura's own loop never does.
+CONSENT_REQUEST = "consent_request"
 
 
 @lru_cache(maxsize=4)
 def load_policy(path: str | None = None) -> dict:
     with Path(path or POLICY_PATH).open(encoding="utf-8") as f:
         return yaml.safe_load(f)
+
+
+def load_benchmark_policy() -> dict:
+    """The frozen contract `make eval`, `make replay` and `make validate` run under."""
+    return load_policy(str(BENCHMARK_POLICY_PATH))
 
 
 @dataclass(frozen=True)
@@ -68,6 +79,11 @@ class EpisodeState:
     broken_promise_to_pay: bool = False
     merchant_spend_today_paise: int = 0
     action_cost_paise: int = 0
+    # The payment method of the failed attempt (upi, card, emandate, ...). Read only by
+    # rules that apply to one rail, such as NPCI's UPI AutoPay limits.
+    method: str | None = None
+    # When the customer opted out, if known. A consent request is judged against it.
+    opted_out_at: datetime | None = None
 
 
 @dataclass
@@ -90,14 +106,26 @@ def _block(rule_id: str, reason: str) -> BlockedRule:
 
 
 Rule = Callable[[Ctx], RuleOutcome]
-_RULES: list[tuple[str, Rule]] = []
+_RULES: list[tuple[str, Rule, tuple[str, ...]]] = []
 
 
-def rule(rule_id: str):
+def rule(rule_id: str, needs: tuple[str, ...] = ()):
+    """Register a rule. `needs` is the policy key path the rule reads, when a contract may
+    leave it out: a contract without that key does not contain the rule at all, so it is
+    neither evaluated nor listed. The rules every contract has declare nothing."""
     def wrap(fn: Rule) -> Rule:
-        _RULES.append((rule_id, fn))
+        _RULES.append((rule_id, fn, needs))
         return fn
     return wrap
+
+
+def _has(policy: dict, path: tuple[str, ...]) -> bool:
+    node: Any = policy
+    for key in path:
+        if not isinstance(node, dict) or key not in node:
+            return False
+        node = node[key]
+    return True
 
 
 def _hhmm(value: str) -> time:
@@ -156,8 +184,18 @@ def _stop_on_late_auth(ctx: Ctx) -> RuleOutcome:
     return RuleOutcome()
 
 
+def _is_consent_request(ctx: Ctx) -> bool:
+    return (ctx.decision.action is ActionType.NUDGE
+            and ctx.decision.params.get("purpose") == CONSENT_REQUEST)
+
+
 @rule("episode.stop_on_opt_out")
 def _stop_on_opt_out(ctx: Ctx) -> RuleOutcome:
+    # Asking an opted-out customer for consent again is what the TRAI bar governs
+    # (contact.reconsent_after_opt_out_days), so it is judged there, not refused here.
+    # A contract without that rule keeps the plain stop.
+    if _is_consent_request(ctx) and _has(ctx.policy, ("contact", "reconsent_after_opt_out_days")):
+        return RuleOutcome()
     if ctx.policy["episode"]["stop_on_opt_out"] and ctx.state.opted_out:
         return RuleOutcome(_block("episode.stop_on_opt_out",
                                        "Customer has opted out of contact."))
@@ -275,6 +313,66 @@ def _pre_debit_notice(ctx: Ctx) -> RuleOutcome:
     return RuleOutcome()
 
 
+def _is_upi_autopay_debit(ctx: Ctx) -> bool:
+    return (ctx.decision.action in (ActionType.RETRY_NOW, ActionType.RETRY_SCHEDULED)
+            and ctx.decision.params.get("source_type") == "mandate"
+            and (ctx.state.method or "").lower() == "upi")
+
+
+@rule("retry.upi_autopay.peak_hours", needs=("retry", "upi_autopay", "peak_hours"))
+def _upi_autopay_off_peak(ctx: Ctx) -> RuleOutcome:
+    """NPCI UPI Consolidated Circular v1.0 (18 Sep 2026), section 12.8: AutoPay mandate
+    executions are "to be initiated in non-peak hours". Peak hours are those Annexure A
+    says are "currently observed": 10:00-13:00 and 17:00-21:30.
+
+    The clause binds the initiating PSP, not the merchant. So a scheduled retry is moved
+    to the end of the window rather than refused, and only a retry asked for NOW, inside
+    a window, is blocked: the PSP would have to hold it anyway.
+    """
+    if not _is_upi_autopay_debit(ctx):
+        return RuleOutcome()
+    tz = get_market().timezone
+    at = (ctx.now if ctx.decision.action is ActionType.RETRY_NOW
+          else _scheduled_at(ctx)).astimezone(tz)
+    for window in ctx.policy["retry"]["upi_autopay"]["peak_hours"]:
+        start, end = _hhmm(window["start"]), _hhmm(window["end"])
+        if not start <= at.time() < end:
+            continue
+        clears = at.replace(hour=end.hour, minute=end.minute, second=0, microsecond=0)
+        if ctx.decision.action is ActionType.RETRY_NOW:
+            return RuleOutcome(_block(
+                "retry.upi_autopay.peak_hours",
+                f"UPI AutoPay debits are initiated outside NPCI's peak hours, and "
+                f"{at:%H:%M} is inside {window['start']}-{window['end']}; the initiating "
+                f"PSP would hold it until {window['end']}. Schedule it for then."))
+        return RuleOutcome(modified={
+            "scheduled_at": clears,
+            "_upi_peak_shift": f"{at.isoformat()} -> {clears.isoformat()}",
+        })
+    return RuleOutcome()
+
+
+@rule("retry.upi_autopay.max_attempts_per_sequence",
+      needs=("retry", "upi_autopay", "max_attempts_per_sequence"))
+def _upi_autopay_attempts(ctx: Ctx) -> RuleOutcome:
+    """NPCI UPI Consolidated Circular v1.0, section 12.8: "Maximum of 1 attempt and 3
+    retries per mandate (per sequence number) shall be permitted."
+
+    `retry.max_attempts_per_mandate_cycle` is stricter today, so this binds only in a
+    contract that raises that cap. It is here so that raising it can never cross NPCI's.
+    """
+    if not _is_upi_autopay_debit(ctx):
+        return RuleOutcome()
+    limit = ctx.policy["retry"]["upi_autopay"]["max_attempts_per_sequence"]
+    made = ctx.state.attempts_this_mandate_cycle
+    if made >= limit:
+        return RuleOutcome(_block(
+            "retry.upi_autopay.max_attempts_per_sequence",
+            f"This mandate's sequence has had {made} debit attempts; NPCI permits "
+            f"{limit} (one attempt and three retries) per sequence number."))
+    return RuleOutcome()
+
+
 # --------------------------------------------------------------------------
 # Contact limits
 # --------------------------------------------------------------------------
@@ -318,13 +416,40 @@ def _min_gap(ctx: Ctx) -> RuleOutcome:
 @rule("contact.require_consent")
 def _consent(ctx: Ctx) -> RuleOutcome:
     needs = set(ctx.policy["contact"]["require_consent"])
-    if ctx.decision.action is not ActionType.NUDGE:
-        return RuleOutcome()
+    if ctx.decision.action is not ActionType.NUDGE or _is_consent_request(ctx):
+        return RuleOutcome()  # asking for consent cannot itself require consent
     channel = ctx.decision.params.get("channel")
     if channel in needs and channel not in {c.value for c in ctx.state.consented_channels}:
         return RuleOutcome(_block(
             "contact.require_consent",
             f"No consent on record for {channel}."))
+    return RuleOutcome()
+
+
+@rule("contact.reconsent_after_opt_out_days",
+      needs=("contact", "reconsent_after_opt_out_days"))
+def _reconsent_bar(ctx: Ctx) -> RuleOutcome:
+    """TRAI TCCCPR (Second Amendment) Regulations, 2025, Schedule-I item 4(2)(g): after a
+    customer revokes consent, "the Sender shall be allowed to re-acquire consent of such
+    customer only after ninety (90) days".
+
+    An opt-out at an unknown time cannot be checked, and an unchecked bar is a block.
+    """
+    if not _is_consent_request(ctx) or not ctx.state.opted_out:
+        return RuleOutcome()
+    days = ctx.policy["contact"]["reconsent_after_opt_out_days"]
+    at = ctx.state.opted_out_at
+    if at is None:
+        return RuleOutcome(_block(
+            "contact.reconsent_after_opt_out_days",
+            f"Cannot check: the customer opted out at an unknown time, and consent may be "
+            f"sought again only {days} days after an opt-out (TRAI TCCCPR, 2025)."))
+    waited = ctx.now - at
+    if waited < timedelta(days=days):
+        return RuleOutcome(_block(
+            "contact.reconsent_after_opt_out_days",
+            f"The customer opted out {waited.days} days ago; consent may be sought again "
+            f"only after {days} days (TRAI TCCCPR, 2025)."))
     return RuleOutcome()
 
 
@@ -346,8 +471,9 @@ def _template(ctx: Ctx) -> RuleOutcome:
 def _quiet_hours(ctx: Ctx) -> RuleOutcome:
     """MODIFYING rule: shift the send forward rather than cancelling it.
 
-    Window is 09:00-19:00 IST (TRAI intersected with RBI Fair Practices Code).
-    Silent retries are exempt - they do not disturb anyone.
+    Window is 09:00-19:00 IST: inside RBI's 08:00-19:00 for recovery contact (2026
+    recovery directions, para 454Y(4) / 100Y(4), in force 1 January 2027; see
+    policy.yaml's provenance). Silent retries are exempt - they do not disturb anyone.
     """
     if ctx.decision.action not in CONTACT_ACTIONS:
         return RuleOutcome()
@@ -456,7 +582,9 @@ def evaluate(decision: Decision, state: EpisodeState, now: datetime,
     modified_by: list[str] = []
     required: ActionType | None = None
 
-    for rule_id, fn in _RULES:
+    for rule_id, fn, needs in _RULES:
+        if not _has(ctx.policy, needs):
+            continue
         evaluated.append(rule_id)
         outcome = fn(ctx)
         if outcome.blocked is not None:
@@ -477,5 +605,7 @@ def evaluate(decision: Decision, state: EpisodeState, now: datetime,
     )
 
 
-def rule_ids() -> tuple[str, ...]:
-    return tuple(rid for rid, _ in _RULES)
+def rule_ids(policy: dict | None = None) -> tuple[str, ...]:
+    """The rules a contract contains: policy.yaml's when none is given."""
+    contract = policy if policy is not None else load_policy()
+    return tuple(rid for rid, _, needs in _RULES if _has(contract, needs))
