@@ -100,22 +100,26 @@ paras 100Y(4), 100Z(4), 100P, 100Y(8).
   verbatim; record that as an open item.
 
 ### 1.6 Operator records
-- [ ] Insert-only tables (with `make_append_only`) in `src/policy/records.py`:
+- [x] Insert-only tables (with `make_append_only`) in `src/policy/records.py`:
   `consent_records` (customer, channel, given/withdrawn, at), `opt_out_records`
   (customer, at; a later consent is a new row), `debit_attempts` (customer, mandate,
   sequence, at), `pre_debit_notices` (customer, mandate, at).
-- [ ] Routes, all behind `RECURA_API_KEY`: `POST /records/consent`,
+- [x] Routes, all behind `RECURA_API_KEY`: `POST /records/consent`,
   `POST /records/opt-out`, `POST /records/debit-attempts`, `POST /records/pre-debit-notices`.
-- [ ] The gate counts its own allowed actions, spend and escalations per day from
+- [x] The gate counts its own allowed actions, spend and escalations per day from
   `policy_checks`.
-- [ ] `check()` merges record and caller field by field, stricter wins: consent is the
+- [x] `check()` merges record and caller field by field, stricter wins: consent is the
   intersection (no consent row means no consent when records are kept), opt-out is OR,
   `opted_out_at` the latest, attempts the max, pre-debit notice the latest that both
   agree on (the record's when the caller's is later), daily counters the max.
-- [ ] `docs/DATA_HANDLING.md` lists every `CustomerState` field with its source: record,
+- [x] `docs/DATA_HANDLING.md` lists every `CustomerState` field with its source: record,
   gate count, or caller.
-- [ ] Property test: for any record and any caller report, a verdict with records is never
+- [x] Property test: for any record and any caller report, a verdict with records is never
   more permissive than the record alone.
+
+  Notes from building it: `ProposedAction` gained `mandate_id` and `sequence`; a
+  pre-debit notice counts only when it is on record for the proposal's mandate. Shadow
+  mode's previews do not read these records yet.
 
 ### 1.7 Installable package and `recura` command
 - [ ] Package data (`policy.yaml`, `config/`, `data/` files the runtime reads) ships in

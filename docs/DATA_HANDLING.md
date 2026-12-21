@@ -26,6 +26,7 @@ page has a bug.
 | `POST /webhooks/{gateway}` (shadow mode) | The gateway's signed webhook body | A normalised `RiskEvent`: event id, merchant id, customer id, source type, amount in paise, currency, time, the gateway's error object (code, description, source, step, reason, metadata), method, bank, attempt number. Plus the order, invoice, subscription and payment ids used to join a failure to the payment that later settles it, the delivery id for de-duplication, and the decision and verdict Recura reached |
 | `POST /policy/check` | A proposed action and the caller's reported customer state | The proposal as sent, the verdict, the rules that blocked it, and the history the answer was based on |
 | `POST /policy/contacts` | A contact the caller says it made | Customer id, event id, channel, template, time, and the caller's reference |
+| `POST /records/consent`, `/records/opt-out`, `/records/debit-attempts`, `/records/pre-debit-notices` | A fact the operator records about a customer | Customer id, the fact (channel and given or withdrawn; opt-out; event, mandate and sequence; mandate and sequence), its time, and the operator's reference |
 | `make import`, `make audit` | A CSV or JSON export you point it at | Nothing in a database. `make audit` writes an HTML report under `reports/`, which is gitignored |
 
 What is **not** kept from a webhook: the payer's email, phone number, VPA, card details,
@@ -51,11 +52,33 @@ One database, the URL in `RECURA_SHADOW_DB`. The tables, all insert-only:
 | `shadow_assignments` | Each customer's arm and the salt version (never the salt) | `src/shadow.py` |
 | `shadow_episode_keys`, `shadow_stops`, `shadow_follow_ups`, `webhook_receipts` | Joins, settlements, scheduled looks, delivery ids | `src/shadow.py` |
 | `policy_checks`, `policy_contacts`, `policy_holds`, `policy_hold_releases` | The contract check's record | `src/policy/check.py` |
+| `consent_records`, `opt_out_records`, `debit_attempts`, `pre_debit_notices` | Operator records the check reads | `src/policy/records.py` |
 
 Reading any of it back over HTTP needs `RECURA_API_KEY`. Anyone with the database file
 can read all of it, so protect the file the way you protect any database of payment
 events: disk encryption, file permissions, and backups that are as protected as the
 original.
+
+## Where each fact in a verdict comes from
+
+`POST /policy/check` takes a `customer` block from the caller. With a database configured,
+each field below is combined with the record, and the stricter answer wins: a caller can
+make an answer more cautious, never less. The reply's `history.records` shows what the
+record said and names every field where the caller claimed more than the record supports.
+
+| `CustomerState` field | Source |
+|---|---|
+| `contacts_last_7d`, `last_contact_at` | Record: confirmed contacts (`POST /policy/contacts`) plus slots held by allowed checks |
+| `consented_channels` | Record: `consent_records`. A customer with no consent row has no consent |
+| `opted_out`, `opted_out_at` | Record: `opt_out_records`; a consent given after the last opt-out lifts it |
+| `attempts_made` | Record: `debit_attempts` on the same event |
+| `attempts_this_mandate_cycle` | Record: `debit_attempts` on the same `mandate_id` and `sequence`, when both are given |
+| `pre_debit_notice_sent_at` | Record only: `pre_debit_notices` for the proposal's `mandate_id`. A caller's claim can delay, never supply, a notice |
+| `merchant_actions_today`, `merchant_spend_today_paise`, `escalations_today` | The gate's own count of what it allowed that day |
+| `paid`, `disputed`, `late_authorised`, `broken_promise_to_pay` | Caller only. No record yet |
+
+Without a database (`RECURA_SHADOW_DB` unset) there is no record, and the caller's report
+stands for every field. Shadow mode's own previews read the webhook, not these records.
 
 ## What leaves the machine
 

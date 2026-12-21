@@ -24,6 +24,7 @@ from src.policy.check import (
     check,
     export_contacts,
 )
+from tests.test_contact_holds import consent_on_record, consent_via_api
 
 NOW = datetime(2026, 3, 10, 11, 0, tzinfo=IST)        # Tuesday, inside contact hours
 API_KEY = "key_contacts_test"
@@ -48,7 +49,9 @@ def contact(at: datetime, **kw) -> ConfirmedContact:
 
 @pytest.fixture
 def log():
-    return PolicyCheckLog(create_engine("sqlite://", future=True))
+    log = PolicyCheckLog(create_engine("sqlite://", future=True))
+    consent_on_record(log)
+    return log
 
 
 def rules(result) -> list[str]:
@@ -279,7 +282,9 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(api, "_clock", VirtualClock(NOW))
     api._recorder_for.cache_clear()
     api._check_log_for.cache_clear()
-    yield TestClient(api.app)
+    client = TestClient(api.app)
+    consent_via_api(client, AUTH)
+    yield client
     api._recorder_for.cache_clear()
     api._check_log_for.cache_clear()
 
