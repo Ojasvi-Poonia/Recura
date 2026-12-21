@@ -22,7 +22,7 @@ from pathlib import Path
 
 from eval.run_batch import RunConfig, run
 from src.models import rupees
-from src.policy.engine import load_policy
+from src.policy.engine import load_benchmark_policy
 
 OUT_PATH = Path(__file__).resolve().parents[1] / "data" / "replay.json"
 
@@ -88,7 +88,7 @@ def apply_patch(policy: dict, patch: dict) -> dict:
 
 
 def main() -> None:
-    base_policy = load_policy()
+    base_policy = load_benchmark_policy()
     rows = []
     for variant in VARIANTS:
         policy = apply_patch(base_policy, variant.patch)

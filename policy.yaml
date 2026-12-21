@@ -86,3 +86,95 @@ escalation:
   # early headline of 67% recovery was not credible. Capacity is a real constraint and
   # therefore belongs in the contract, not in the agent's head. Checked 2026-08-26.
   max_per_day: 80
+
+# --------------------------------------------------------------------------------------
+# Where each rule comes from. Read by people and by tests, never by the engine.
+#   kind: regulatory  - a regulation requires it; the entry cites it.
+#         operational - it follows from what Recura is (a paid customer is not chased).
+#         merchant      - a business choice the merchant may change.
+# A regulatory entry with `verified: true` carries the source, URL, clause, a verbatim
+# quote, issue and effective dates, the date it was read, and whom it binds. One whose
+# text has not yet been transcribed says `verified: false` and what is missing in `todo`.
+# tests/test_policy.py fails on a rule with no entry or an entry with a missing field.
+# --------------------------------------------------------------------------------------
+provenance:
+  contact.quiet_hours:
+    kind: regulatory
+    verified: true
+    source: >-
+      Reserve Bank of India (Commercial Banks - Responsible Business Conduct) Fourth
+      Amendment Directions, 2026, RBI/2026-27/223
+    url: https://www.rbi.org.in/Scripts/NotificationUser.aspx?Id=13665&Mode=0
+    clause: para 454Y(4); harsh practice at 454Z(4)
+    quote: >-
+      An employee / recovery agent shall contact / visit the borrower / guarantor only
+      between 08:00 hours and 19:00 hours.
+    issued: "2026-08-06"
+    effective: "2027-01-01"
+    checked: "2026-12-21"
+    binds: >-
+      The lending bank, for its employees and recovery agents. NBFCs: RBI/2026-27/230,
+      para 100Y(4). Whether an automated nudge is an "employee / recovery agent" contact
+      is not settled; Recura's 09:00-19:00 sits inside the window either way.
+  retry.pre_debit_notification_hours:
+    kind: regulatory
+    verified: true
+    source: >-
+      Reserve Bank of India, Digital Payments - E-mandate Framework, 2026,
+      RBI/CO.DPSS.POLC.No.S56/02.14.003/2026-27
+    url: https://rbi.org.in/Scripts/NotificationUser.aspx?Id=13374&Mode=0
+    clause: clause 6(a); FASTag and NCMC auto-replenishment exempt under 6(d)
+    quote: >-
+      An issuer shall send a pre-transaction notification to the customer, at least 24
+      hours prior to the actual charge / debit.
+    issued: "2026-04-21"
+    effective: "2026-04-21"
+    checked: "2026-12-21"
+    binds: >-
+      The issuer. The rule holds a merchant's debit retry until a notice is on record,
+      because a debit without one cannot be lawful whoever sent it.
+  contact.require_consent:
+    kind: regulatory
+    verified: false
+    source: TRAI Telecom Commercial Communications Customer Preference Regulations, 2018
+    todo: Transcribe the consent clause for SMS and voice; WhatsApp consent is Meta policy.
+  contact.require_registered_template:
+    kind: regulatory
+    verified: false
+    source: TRAI TCCCPR, 2018 (DLT content template registration)
+    todo: Transcribe the template-registration clause and its date.
+  episode.stop_on_opt_out:
+    kind: regulatory
+    verified: false
+    source: TRAI TCCCPR, 2018, as amended in 2025 (revocation of consent)
+    todo: Transcribe the revocation clause; the 90-day re-consent bar is already read.
+  contact.max_per_customer_per_7d:
+    kind: merchant
+  contact.min_hours_between:
+    kind: merchant
+  retry.max_attempts_per_episode:
+    kind: merchant
+  retry.max_attempts_per_mandate_cycle:
+    kind: merchant
+  retry.forbidden_for_classes:
+    kind: operational
+  retry.forbidden_for_recoverability:
+    kind: operational
+  episode.max_days:
+    kind: merchant
+  episode.stop_on_payment:
+    kind: operational
+  episode.stop_on_dispute:
+    kind: operational
+  episode.stop_on_late_authorisation:
+    kind: operational
+  merchant.daily_action_budget:
+    kind: merchant
+  merchant.daily_spend_cap_paise:
+    kind: merchant
+  escalation.to_human_above_paise:
+    kind: merchant
+  escalation.after_broken_promise_to_pay:
+    kind: operational
+  escalation.max_per_day:
+    kind: merchant

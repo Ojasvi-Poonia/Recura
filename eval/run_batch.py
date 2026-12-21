@@ -29,6 +29,7 @@ from src.decide.bandit import PropensityModel
 from src.decide.providers import NullProvider, resolve_provider
 from src.ledger.store import Ledger
 from src.models import ActionType, FailureClass, RiskEvent, rupees
+from src.policy.engine import load_benchmark_policy
 
 ROOT = Path(__file__).resolve().parents[1]
 COHORT_PATH = ROOT / "data" / "cohort.json"
@@ -75,7 +76,7 @@ def make_observe(latent: LatentState):
 @dataclass
 class RunConfig:
     label: str = "full"
-    policy: dict | None = None   # None = policy.yaml as committed
+    policy: dict | None = None   # None = the frozen benchmark contract
     use_llm: bool = True
     use_taxonomy: bool = True
     use_policy: bool = True
@@ -112,7 +113,7 @@ def run(config: RunConfig, ledger_url: str | None = None, quiet: bool = False,
         use_llm=config.use_llm,
         use_taxonomy=config.use_taxonomy,
         use_policy=config.use_policy,
-        policy=config.policy,
+        policy=config.policy if config.policy is not None else load_benchmark_policy(),
         observer=live,
         random_chooser=config.random_chooser,
         allow_network=False,   # eval NEVER calls out; fixtures only (section 8)
@@ -231,16 +232,17 @@ def report(config: RunConfig, c, agent: Agent,
 
     from src.policy.engine import rule_ids
     fired = agent.rule_blocks
+    contract = agent.policy
     if fired is not None:
         print("\n  POLICY RULES - how often each clause bound (blocked or shifted) an action:")
-        for rule_id in sorted(rule_ids(), key=lambda r: (-fired.get(r, 0), r)):
+        for rule_id in sorted(rule_ids(contract), key=lambda r: (-fired.get(r, 0), r)):
             n = fired.get(rule_id, 0)
             if n:
                 print(f"   {rule_id:<44}{n:>8,}")
 
-        quiet = [r for r in rule_ids() if not fired.get(r)]
+        quiet = [r for r in rule_ids(contract) if not fired.get(r)]
         if quiet:
-            print(f"\n  Not triggered by this cohort ({len(quiet)} of {len(rule_ids())}). "
+            print(f"\n  Not triggered by this cohort ({len(quiet)} of {len(rule_ids(contract))}). "
                   "Every one has a test proving it blocks;")
             print("  these are the reasons the baseline run does not reach them:")
             for rule_id in sorted(quiet):

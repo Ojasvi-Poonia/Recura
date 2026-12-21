@@ -31,20 +31,22 @@ step, and add the commit or PR beside it.
 
 ### 1.2 Pinned benchmark contract and rule provenance
 The benchmark must not move when the live contract follows the law.
-- [ ] Copy today's `policy.yaml` to `config/benchmark_policy.yaml`, frozen, with a header
+- [x] Copy today's `policy.yaml` to `config/benchmark_policy.yaml`, frozen, with a header
   saying so. `src/policy/engine.py` gains `BENCHMARK_POLICY_PATH` and
   `load_benchmark_policy()`.
-- [ ] `eval/run_batch.py` (`RunConfig.policy=None`), `eval/replay.py` and
+- [x] `eval/run_batch.py` (`RunConfig.policy=None`), `eval/replay.py` and
   `eval/validate.py` read the benchmark contract, not `policy.yaml`.
-- [ ] A rule can declare the policy key it needs (`@rule(id, needs=("retry", "upi_autopay"))`).
+- [x] A rule can declare the policy key it needs (`@rule(id, needs=("retry", "upi_autopay"))`).
   `evaluate()` skips a rule whose key is absent from the contract it was given, and
   `rule_ids(policy)` lists only the rules that contract contains. `run_batch` lists the
   benchmark contract's rules, so "Not triggered by this cohort (7 of 20)" does not change.
-- [ ] `policy.yaml` gains a `provenance:` block: for every rule id, `kind`
+- [x] `policy.yaml` gains a `provenance:` block: for every rule id, `kind`
   (`regulatory`, `operational`, `merchant`); a regulatory rule also gives `source`,
   `url`, `clause`, `quote`, `issued`, `effective`, `checked`, `binds`. A test fails on a
   rule with no entry or a regulatory entry with a missing field. (`provenance` is
-  informational, so add it to `INFORMATIONAL_TERMS` in `tests/test_policy.py`.)
+  informational, so the term check in `tests/test_policy.py` skips it.) A regulatory
+  entry whose text is not yet transcribed says `verified: false` and what is missing in
+  `todo`; consent, template and opt-out are in that state today.
 - Not in this step: honouring effective dates in the engine. Listed under "Later".
 
 ### 1.3 NPCI UPI AutoPay rules

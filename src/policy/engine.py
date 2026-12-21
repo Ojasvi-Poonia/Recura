@@ -36,6 +36,9 @@ from src.models import (
 )
 
 POLICY_PATH = Path(__file__).resolve().parents[2] / "policy.yaml"
+# The contract the benchmark runs under, frozen. policy.yaml follows the law as it changes;
+# this copy does not, so `make eval` cannot move when a new rule lands in the live contract.
+BENCHMARK_POLICY_PATH = Path(__file__).resolve().parents[2] / "config" / "benchmark_policy.yaml"
 
 CONTACT_ACTIONS = {ActionType.NUDGE, ActionType.ESCALATE_HUMAN}
 RETRY_ACTIONS = {ActionType.RETRY_NOW, ActionType.RETRY_SCHEDULED, ActionType.SWITCH_METHOD}
@@ -45,6 +48,11 @@ RETRY_ACTIONS = {ActionType.RETRY_NOW, ActionType.RETRY_SCHEDULED, ActionType.SW
 def load_policy(path: str | None = None) -> dict:
     with Path(path or POLICY_PATH).open(encoding="utf-8") as f:
         return yaml.safe_load(f)
+
+
+def load_benchmark_policy() -> dict:
+    """The frozen contract `make eval`, `make replay` and `make validate` run under."""
+    return load_policy(str(BENCHMARK_POLICY_PATH))
 
 
 @dataclass(frozen=True)
@@ -90,14 +98,26 @@ def _block(rule_id: str, reason: str) -> BlockedRule:
 
 
 Rule = Callable[[Ctx], RuleOutcome]
-_RULES: list[tuple[str, Rule]] = []
+_RULES: list[tuple[str, Rule, tuple[str, ...]]] = []
 
 
-def rule(rule_id: str):
+def rule(rule_id: str, needs: tuple[str, ...] = ()):
+    """Register a rule. `needs` is the policy key path the rule reads, when a contract may
+    leave it out: a contract without that key does not contain the rule at all, so it is
+    neither evaluated nor listed. The rules every contract has declare nothing."""
     def wrap(fn: Rule) -> Rule:
-        _RULES.append((rule_id, fn))
+        _RULES.append((rule_id, fn, needs))
         return fn
     return wrap
+
+
+def _has(policy: dict, path: tuple[str, ...]) -> bool:
+    node: Any = policy
+    for key in path:
+        if not isinstance(node, dict) or key not in node:
+            return False
+        node = node[key]
+    return True
 
 
 def _hhmm(value: str) -> time:
@@ -456,7 +476,9 @@ def evaluate(decision: Decision, state: EpisodeState, now: datetime,
     modified_by: list[str] = []
     required: ActionType | None = None
 
-    for rule_id, fn in _RULES:
+    for rule_id, fn, needs in _RULES:
+        if not _has(ctx.policy, needs):
+            continue
         evaluated.append(rule_id)
         outcome = fn(ctx)
         if outcome.blocked is not None:
@@ -477,5 +499,7 @@ def evaluate(decision: Decision, state: EpisodeState, now: datetime,
     )
 
 
-def rule_ids() -> tuple[str, ...]:
-    return tuple(rid for rid, _ in _RULES)
+def rule_ids(policy: dict | None = None) -> tuple[str, ...]:
+    """The rules a contract contains: policy.yaml's when none is given."""
+    contract = policy if policy is not None else load_policy()
+    return tuple(rid for rid, _, needs in _RULES if _has(contract, needs))
