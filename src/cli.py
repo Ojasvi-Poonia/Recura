@@ -292,7 +292,10 @@ def parser() -> argparse.ArgumentParser:
     p = add("verify", "Recompute every receipt, chain and signed root, offline. Exit 5 on "
                       "any failure.")
     p.add_argument("--db", required=True, help="the contract check's database URL")
-    p.add_argument("--public-key", help="fail any root not signed by this key (hex)")
+    p.add_argument("--public-key", required=True,
+                   help="the operator's Ed25519 public key (hex), kept outside the database; "
+                        "any root not signed by it fails. Without it, whoever can rewrite "
+                        "the database could also replace the key and re-sign.")
     p.set_defaults(fn=cmd_verify)
 
     p = sub.add_parser("mcp", help="Run the advisory MCP server on stdio.")

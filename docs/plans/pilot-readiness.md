@@ -175,7 +175,7 @@ Every verdict should be provable later without trusting the operator.
 - [x] On demand (`recura receipts sign`, run it from cron for "periodically") a root over
   all chain heads is signed with an Ed25519 key the operator holds (`RECURA_RECEIPT_KEY`),
   and stored with its time.
-- [x] `recura verify --db ... --pubkey ...` recomputes every chain offline and checks the
+- [x] `recura verify --db ... --public-key ...` (required: the trusted key never comes from the database) recomputes every chain offline and checks the
   signed roots; any edited, dropped or reordered row fails with its position.
 - [x] Anchoring a root outside the operator (for example a public git commit or a
   timestamping service) is documented as an operator choice; nothing is sent by default.

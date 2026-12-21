@@ -125,7 +125,14 @@ def test_the_cli_signs_and_verifies(log, db, monkeypatch, capsys):
     verified = json.loads(capsys.readouterr().out)
     assert verified["ok"] and verified["signed_roots"] == 1 and signed["rows"] == 9
     untriggered(log, "DELETE FROM policy_holds")
-    assert main(["verify", "--db", db]) == 5
+    assert main(["verify", "--db", db, "--public-key", public]) == 5
+
+
+def test_the_cli_will_not_verify_without_a_trusted_key(db):
+    # A key read from the database proves nothing to someone who can rewrite it.
+    with pytest.raises(SystemExit) as exc:
+        main(["verify", "--db", db])
+    assert exc.value.code == 2
 
 
 def _rechain(log):
