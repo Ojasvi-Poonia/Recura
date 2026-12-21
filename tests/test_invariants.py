@@ -7,6 +7,8 @@ import ast
 import re
 from pathlib import Path
 
+import pytest
+
 SRC = Path(__file__).resolve().parents[1] / "src"
 EVAL = Path(__file__).resolve().parents[1] / "eval"
 
@@ -182,3 +184,65 @@ def test_no_hardcoded_currency_symbols_outside_the_market_module():
                 if "₹" in node.value or node.value == "RM" or "S$" in node.value:
                     offenders.append(f"{path.name}:{node.lineno}")
     assert not offenders, f"hardcoded currency symbol: {offenders}"
+
+
+NETWORK_MODULES = ("httpx", "requests", "urllib.request", "smtplib", "socket", "http.client",
+                   "aiohttp", "twilio", "boto3")
+
+
+def _imports_of(path: Path) -> set[str]:
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            base = imported_module(node, path)
+            found.add(base)
+            found.update(f"{base}.{a.name}" for a in node.names)
+        elif isinstance(node, ast.Import):
+            found.update(a.name for a in node.names)
+    return found
+
+
+def _module_path(name: str) -> Path | None:
+    rel = Path(*name.split("."))
+    for candidate in (SRC.parent / rel.with_suffix(".py"), SRC.parent / rel / "__init__.py"):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _reachable(*entry_points: str) -> dict[str, set[str]]:
+    """Every src module the entry points can import, with what each imports."""
+    seen: dict[str, set[str]] = {}
+    todo = list(entry_points)
+    while todo:
+        name = todo.pop()
+        path = _module_path(name)
+        if name in seen or path is None:
+            continue
+        seen[name] = _imports_of(path)
+        todo.extend(i for i in seen[name] if i.startswith("src.") and i not in seen)
+    return seen
+
+
+def test_no_surface_an_operator_or_agent_can_reach_sends_or_moves_money():
+    """CLAUDE.md section 13, Gate: nothing reachable from the CLI, the HTTP API or the MCP
+    server sends, retries, switches or captures. The one module that may open a network
+    connection is the test-mode Razorpay adapter, and its money and message methods are
+    unimplemented for good."""
+    graph = _reachable("src.cli", "src.mcp_server", "src.api.main")
+    assert {"src.cli", "src.mcp_server", "src.api.main", "src.policy.unknowns"} <= set(graph)
+    networked = {mod for mod, imports in graph.items()
+                 if any(i == n or i.startswith(f"{n}.") for i in imports
+                        for n in NETWORK_MODULES)}
+    assert networked <= {"src.act.provider"}, f"network access from {sorted(networked)}"
+    assert not any(i.startswith("eval") for imports in graph.values() for i in imports)
+
+    from src.act.provider import RazorpayProvider
+    provider = object.__new__(RazorpayProvider)
+    for call in (lambda: provider.retry_payment("e", 1, "k"),
+                 lambda: provider.switch_method("e", "UPI", "k")):
+        with pytest.raises(NotImplementedError):
+            call()
+    provider._client = lambda: pytest.fail("send_nudge opened a connection")
+    assert provider.send_nudge("e", "sms", "t", "en", "k").simulated

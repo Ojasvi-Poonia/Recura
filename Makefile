@@ -14,7 +14,7 @@ install:  ## create venv and install dependencies
 	  || { echo "Recura needs Python 3.11+. Found: $$($(PYTHON) -V 2>&1)."; \
 	       echo "Point make at a newer one, e.g.  make install PYTHON=python3.12"; \
 	       exit 1; }
-	$(PYTHON) -m venv .venv && $(VENV)/pip install -q -e ".[api,llm,dev]"
+	$(PYTHON) -m venv .venv && $(VENV)/pip install -q -e ".[api,llm,mcp,dev]"
 
 test:  ## run the test suite
 	$(VENV)/python -m pytest -q

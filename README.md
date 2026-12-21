@@ -66,6 +66,20 @@ recura audit charges.json --psp stripe
 notices); every rule whose facts nobody recorded answers **cannot check** (exit 3),
 which is never an allowance. v0.x interfaces are unstable until 1.0.
 
+**Let an AI agent ask first.** Gateways now ship recovery agents, and any agent with
+tools can retry a payment or message a customer. `recura mcp` is an MCP server such an
+agent calls before it acts: `classify_failure`, `check_action` and `preview_decision`.
+`check_action` takes the proposed action only; the agent cannot tell it the customer
+consented or has not paid. Those facts come from the operator's records or stay unknown,
+and an unknown fact answers `cannot_check`, never `allowed`.
+
+```json
+{ "mcpServers": { "recura": {
+    "command": "recura", "args": ["mcp", "--db", "sqlite:///recura_shadow.db"] } } }
+```
+
+Install it with `pip install "recura[mcp] @ git+https://github.com/Ojasvi-Poonia/Recura"`.
+
 **1. Audit an export.** No integration, no keys.
 
 ```bash

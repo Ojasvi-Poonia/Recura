@@ -146,19 +146,25 @@ paras 100Y(4), 100Z(4), 100P, 100Y(8).
 Gateways are shipping recovery agents. An agent that wants to retry or contact a customer
 should have to ask a neutral checker first, and the checker must not take facts from the
 agent.
-- [ ] `src/mcp_server.py`, started by `recura mcp` (stdio). Tools:
+- [x] `src/mcp_server.py`, started by `recura mcp` (stdio). Tools:
   `classify_failure(gateway, code, ...)`, `check_action(proposal)`,
   `preview_decision(gateway, code, amount_paise, method, bank, source_type)`.
-- [ ] `check_action` accepts the proposal only: event, customer id, action, channel,
+- [x] `check_action` accepts the proposal only: event, customer id, action, channel,
   template, time, amount, source type, method. Never consent, opt-out, attempts or
   counters. Customer state comes from operator records, or is unknown; a rule whose
   facts are unknown answers "cannot check", and a test proves a missing fact never yields
   `allowed: true`.
-- [ ] No tool returns the contract itself; reasons name the rule. The server's
+- [x] No tool returns the contract itself; reasons name the rule. The server's
   instructions say v0.x is unstable until 1.0 and that Recura never sends or moves money.
-- [ ] `tests/test_invariants.py` AST check covers the MCP module: it imports nothing that
+- [x] `tests/test_invariants.py` AST check covers the MCP module: it imports nothing that
   sends, retries, switches or captures.
-- [ ] A `.mcp.json` example and a README section.
+- [x] A client config example and a README section (README, "Let an AI agent ask first").
+  Notes from building it: written against the MCP Python SDK 2.x (`MCPServer`; the 1.x
+  `FastMCP` name is gone), pinned `mcp>=2,<3` in the `mcp` extra. The tool functions are
+  plain functions in `src/mcp_server.py`, tested without a client. The gate invariant in
+  `tests/test_invariants.py` walks every module reachable from `src.cli`,
+  `src.mcp_server` and `src.api.main`. Not done: listing in the official MCP registry,
+  which needs a PyPI release first.
 
 ## Part 3: tamper-evident signed receipts
 
