@@ -1,5 +1,7 @@
 # Recura
 
+<!-- mcp-name: io.github.Ojasvi-Poonia/recura -->
+
 **The open-source decision and compliance layer for failed payments.** It explains each
 failure, prices every next step in money (doing nothing included), checks retries and
 customer contacts against a contract no model can change, and reports what recovery added
