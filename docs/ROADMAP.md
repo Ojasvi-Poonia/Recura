@@ -34,14 +34,14 @@ neutrality is the reason it exists.
 | `recura` command and package | `pip install` from GitHub, `src/cli.py` | `classify`, `check`, `rules status`, `audit`, `serve`; CI installs the wheel on three OSes. Not on PyPI yet |
 | Advisory MCP server | `recura mcp`, `src/mcp_server.py` | Takes proposals only; unknown facts answer `cannot_check`. Registry metadata ready; listing waits on PyPI release |
 | Tamper-evident receipts | `recura receipts sign`, `recura verify` | Contract-check and shadow-ledger rows covered by per-customer (or episode/event) hash chains and Ed25519-signed roots |
-| Append-only ledger | `src/ledger/` | Database triggers; proven on SQLite only (see "Now") |
+| Append-only ledger | `src/ledger/` | Database triggers on SQLite, PostgreSQL 16 and MySQL 8; a failed install stops start-up. CI refuses UPDATE/DELETE on operator-record tables on PostgreSQL and MySQL; no missing-privilege test yet |
 | Benchmark with holdout, A/A, placebo, ablations, sweep, replay | `make eval` and friends | Byte-identical across runs |
 | Bring-your-own-data import and audit report | `make import`, `make audit` | Eight gateway profiles; export mapping is partial for Braintree and Juspay (see `GATEWAYS.md`) |
 | Shadow mode with a measured unaided baseline | `make serve SHADOW=1` | Single tenant, SQLite |
 | Shadow episodes that run their course in real time | `ShadowRecorder.tick()`, `make shadow-tick` | Follow-ups scheduled on the loop's spacing, replayable on a virtual clock |
 | Shadow ledger lookup by event id | `GET /shadow/episodes/{event_id}`, `make shadow-episode ID=pay_1` | Opening failure, decision history with EVs and policy reasons, outcome and next look |
 | Arm assignment on arrival, and an A/A check on live traffic | `src/assignment.py`, `make shadow-report` | Both arms untreated; no live test yet |
-| Contract check for other systems | `POST /policy/check` | Counts contacts from its own record and the caller's, whichever is stricter |
+| Contract check for other systems | `POST /policy/check` | Counts contacts from its own record and the caller's, whichever is stricter; PostgreSQL 16 and MySQL 8 serialize each customer's checks across workers |
 | Contact record, judged against the contract | `POST /policy/contacts`, `make contact-export` | Single tenant; an allowed check holds the slot in one server process; `POST /policy/holds/{check_id}/release` gives it back early |
 | Sender contact-log audit | `make contact-audit`, `recura contact-audit` | Offline HTML and breach CSV; local HMAC pseudonyms; evaluates the live contract. Database comparison requires gate customer ids stored as the same pseudonyms |
 | Razorpay test-mode integration | `make tier1` | Verified against the live test API |
@@ -55,8 +55,6 @@ the code.
 - **No real-world result.** Every lift figure in the README comes from a simulator.
 - **Not on PyPI.** `pip install` works from GitHub and gives the `recura` command; there is
   no PyPI release or service image yet.
-- **Append-only is proven on SQLite only.** On other databases, a trigger that fails to
-  install is not yet reported.
 - **The check still trusts the caller for four facts.** Payment, dispute, late
   authorisation and broken promise to pay have no record yet. Everything else is the
   stricter of the operator's records and the caller's report (`docs/DATA_HANDLING.md`).
@@ -80,7 +78,6 @@ otherwise.
 
 | Item | Done when |
 |---|---|
-| **Ledger triggers fail loudly on every database** | A trigger that fails to install raises at start-up; only MySQL's "already exists" is tolerated. A Postgres URL is refused until Postgres is supported. MySQL 8 runs in CI with tests that UPDATE and DELETE fail and that a missing privilege raises. The README claims append-only only for databases CI tests |
 | **Images built from an allowlist** | `.dockerignore` ignores everything and re-includes only what the image needs, and a test checks that the build context holds only the allowlisted tree |
 | **Generated counts** | Test, rule and code-row counts in the docs come from a script, or are removed |
 | **Simulated sends labelled as simulated** | `make eval` prints "Messages sent (simulated)", and README and RESULTS follow. The eval reference output moves by that label only, in its own commit with the reason stated |
@@ -103,7 +100,6 @@ in [`docs/plans/pilot-readiness.md`](plans/pilot-readiness.md).
 | **Advisory MCP server** | `recura mcp` exposes `classify_failure`, `check_action` and `preview_decision`. `check_action` takes a proposal only. `preview_decision` takes failure fields only (gateway, code, amount, method, bank, source type). Customer state comes from operator records or is unknown, never from the model. A rule whose facts have no record answers "cannot check", and a test proves a missing fact never yields "allowed". No tool returns the contract itself. The AST invariant covers it. Registry metadata is ready; the listing waits on a PyPI release |
 | **Claude Code plugin** | A marketplace in the repo bundles the MCP server with `decode-payment-failure` and `check-before-contact` skills, validated in CI |
 | **Power table for real holdouts** | A generated page gives the customers (the unit of assignment) and events needed to detect 2, 3 and 5 points at 10% and 20% holdouts, at alpha 0.05 two-sided and 80% power, for baseline recovery of 10%, 20% and 30%, with the clustering assumption printed beside it |
-| **Postgres and a multi-worker gate** | Postgres triggers, and a customer-lock table that serialises every check for one customer across workers. Postgres 16 and MySQL 8 run in CI with concurrent checks for a customer with no history and for one a single contact under the weekly cap; exactly one is allowed. A database ADR is written. Only then does the README name Postgres |
 | **Gate service image** | A non-root image serves the gate, contact and hold routes, with a health check, compose file and committed OpenAPI. The benchmark image becomes `Dockerfile.bench` |
 
 ### Later: when someone asks for it

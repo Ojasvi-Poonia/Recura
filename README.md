@@ -625,7 +625,11 @@ model selects a template and fills its slots, and `verify_compliance()` refuses 
 unregistered. Same trick as the policy gate, applied to language.
 
 **The ledger is append-only at the database layer.** `UPDATE` and `DELETE` are refused
-by triggers, and that survives reconnection.
+by triggers, and that survives reconnection. The triggers install on SQLite,
+PostgreSQL 16 and MySQL 8, and a failed install stops start-up. CI proves UPDATE and DELETE
+are refused on the operator-record tables on PostgreSQL 16 and MySQL 8, and that the
+contract check lets exactly one of several concurrent checks for a customer through,
+across workers, using a database lock row (ADR 0012).
 
 **Contact fatigue is fitted, not invented.** `CONTACT_FATIGUE_DECAY` was our weakest
 load-bearing assumption. It is now fitted to 86,399 real records from the UCI Bank

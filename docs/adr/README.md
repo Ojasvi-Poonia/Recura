@@ -17,3 +17,4 @@ afterwards.
 | [0009](0009-locale-as-data.md) | Locale as data | Razorpay is not India-only; hardcoding UPI breaks a Curlec merchant |
 | [0010](0010-dlt-template-registry.md) | Model fills templates, never writes copy | Free-form commercial copy is a TRAI breach, not a style choice |
 | [0011](0011-tamper-evident-receipts.md) | Receipts on every row, signed roots | Triggers stop the app; only a published root stops the operator |
+| [0012](0012-postgres-and-multi-worker-gate.md) | Postgres and a multi-worker gate | Per-customer database locks serialize checks and receipt chains across workers |
