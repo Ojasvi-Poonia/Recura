@@ -4,7 +4,7 @@ VENV ?= ./.venv/bin
 # FIRST command in the README quickstart - failed outright on 3.11 and 3.12.
 PYTHON ?= python3
 PORT ?= 8000
-.PHONY: help install test seed run eval ablate sweep replay
+.PHONY: help install test seed run eval ablate sweep replay contact-audit
 
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-10s\033[0m %s\n",$$1,$$2}'
@@ -54,6 +54,9 @@ import:  ## run Recura against YOUR data: make import FILE=failures.csv [DECIDE=
 
 audit:  ## recovery audit report for YOUR data: make audit FILE=failures.csv [MAJOR=1] [PSP=stripe] [OUT=report.html]
 	$(VENV)/python -m src.ingest.audit_report --file $(FILE) $(if $(MAJOR),--major) $(if $(PSP),--psp $(PSP)) $(if $(OUT),--out $(OUT))
+
+contact-audit:  ## audit a sender contact log offline: make contact-audit FILE=contacts.csv [DB=URL] [OUT=report.html]
+	$(VENV)/python -m src.ingest.contact_audit --file $(FILE) $(if $(DB),--db $(DB)) --out $(if $(OUT),$(OUT),reports/contact_audit.html)
 
 priors: seed  ## regenerate config/benchmark_priors.json from what the benchmark run learns
 	$(VENV)/python -m eval.export_priors
