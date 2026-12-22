@@ -455,14 +455,18 @@ class PolicyCheckLog:
             with self._locks[zlib.crc32(customer_id.encode()) % len(self._locks)]:
                 yield
             return
+        if self.engine.dialect.name == "postgresql":
+            stmt = pg_insert(customer_locks).values(customer_id=customer_id).on_conflict_do_nothing()
+        elif self.engine.dialect.name == "mysql":
+            stmt = mysql_insert(customer_locks).values(customer_id=customer_id).prefix_with("IGNORE")
+        else:
+            raise RuntimeError(f"customer locking is not supported for {self.engine.dialect.name}")
+        # Make sure the lock row exists in its own short transaction first. Inserting and
+        # locking in one transaction deadlocks on MySQL: concurrent INSERT IGNOREs on the
+        # same new key take shared locks that the FOR UPDATE then cannot upgrade.
         with self.engine.begin() as conn:
-            if self.engine.dialect.name == "postgresql":
-                stmt = pg_insert(customer_locks).values(customer_id=customer_id).on_conflict_do_nothing()
-            elif self.engine.dialect.name == "mysql":
-                stmt = mysql_insert(customer_locks).values(customer_id=customer_id).prefix_with("IGNORE")
-            else:
-                raise RuntimeError(f"customer locking is not supported for {self.engine.dialect.name}")
             conn.execute(stmt)
+        with self.engine.begin() as conn:
             conn.execute(select(customer_locks.c.customer_id)
                          .where(customer_locks.c.customer_id == customer_id)
                          .with_for_update()).first()
