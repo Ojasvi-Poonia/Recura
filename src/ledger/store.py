@@ -72,6 +72,10 @@ _MYSQL_TRIGGERS = (
        SET MESSAGE_TEXT = 'ledger is append-only: DELETE refused';""",
 )
 
+_POSTGRES_FUNCTION = """CREATE OR REPLACE FUNCTION {table}_append_only() RETURNS trigger
+LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION '{table} is append-only: % refused', TG_OP;
+END; $$"""
+
 
 _TABLE_NAME = re.compile(r"[a-z][a-z0-9_]*")
 
@@ -101,6 +105,22 @@ def make_append_only(engine: Engine, table_name: str) -> None:
                     f"BEFORE {verb} ON {table_name} BEGIN SELECT RAISE(ABORT, "
                     f"'{table_name} is append-only: {verb} refused'); END;"))
         return
+
+    if engine.dialect.name == "postgresql":
+        with engine.begin() as conn:
+            conn.execute(text(_POSTGRES_FUNCTION.format(table=table_name)))
+            for verb in ("UPDATE", "DELETE"):
+                name = f"{table_name}_no_{verb.lower()}"
+                exists = conn.execute(text(
+                    "SELECT 1 FROM pg_trigger WHERE tgname = :name "
+                    "AND tgrelid = to_regclass(:table)"),
+                    {"name": name, "table": table_name}).first()
+                if exists is None:
+                    conn.execute(text(f"CREATE TRIGGER {name} BEFORE {verb} ON {table_name} "
+                                      f"FOR EACH ROW EXECUTE FUNCTION {table_name}_append_only()"))
+        return
+    if engine.dialect.name != "mysql":
+        raise RuntimeError(f"append-only triggers are not supported for {engine.dialect.name}")
 
     for verb in ("UPDATE", "DELETE"):
         try:
@@ -144,14 +164,22 @@ class Ledger:
 
     def _install_triggers(self) -> None:
         dialect = self.engine.dialect.name
+        if dialect == "postgresql":
+            make_append_only(self.engine, "ledger_entries")
+            return
+        if dialect not in {"sqlite", "mysql"}:
+            raise RuntimeError(f"append-only triggers are not supported for {dialect}")
         statements = _SQLITE_TRIGGERS if dialect == "sqlite" else _MYSQL_TRIGGERS
         with self.engine.begin() as conn:
             for stmt in statements:
-                try:
+                if dialect == "mysql":
+                    try:
+                        conn.execute(text(stmt))
+                    except DBAPIError as exc:
+                        if getattr(exc.orig, "args", (None,))[:1] != (MYSQL_TRIGGER_EXISTS,):
+                            raise
+                else:
                     conn.execute(text(stmt))
-                except Exception:
-                    # MySQL has no CREATE TRIGGER IF NOT EXISTS; a re-run is harmless.
-                    pass
 
     # -- the only write path -------------------------------------------------
 

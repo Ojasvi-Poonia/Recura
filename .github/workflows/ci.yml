@@ -9,6 +9,42 @@ permissions:
   contents: read
 
 jobs:
+  databases:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: recura
+          POSTGRES_PASSWORD: recura
+          POSTGRES_DB: recura_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U recura -d recura_test"
+          --health-interval 10s --health-timeout 5s --health-retries 5
+      mysql:
+        image: mysql:8
+        env:
+          MYSQL_ROOT_PASSWORD: recura
+          MYSQL_DATABASE: recura_test
+          MYSQL_USER: recura
+          MYSQL_PASSWORD: recura
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -urecura -precura"
+          --health-interval 10s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -e '.[dev,postgres,mysql]'
+      - name: Database gate tests
+        env:
+          RECURA_TEST_POSTGRES_URL: postgresql+psycopg://recura:recura@localhost:5432/recura_test
+          # root: with binary logging on, a non-SUPER user may not create triggers (MySQL error 1419).
+          RECURA_TEST_MYSQL_URL: mysql+pymysql://root:recura@127.0.0.1:3306/recura_test
+        run: python -m pytest tests/test_postgres_gate.py
   test:
     runs-on: ubuntu-latest
     strategy:

@@ -77,6 +77,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import Column, Integer, MetaData, String, Table, Text, create_engine, select
+from sqlalchemy.dialects.mysql import insert as mysql_insert
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
@@ -113,6 +115,11 @@ MAX_REASON_LENGTH = 200
 LOCK_STRIPES = 64
 
 metadata = MetaData()
+
+customer_locks = Table(
+    "customer_locks", metadata,
+    Column("customer_id", String(MAX_ID_LENGTH), primary_key=True),
+)
 
 policy_checks = Table(
     "policy_checks", metadata,
@@ -422,8 +429,10 @@ class PolicyCheckLog:
 
     def __post_init__(self) -> None:
         metadata.create_all(self.engine)
-        for table in metadata.tables:
-            make_append_only(self.engine, table)
+        for table in metadata.tables.values():
+            if table.name != customer_locks.name:
+                make_append_only(self.engine, table.name)
+        make_append_only(self.engine, customer_locks.name)
         receipts.install(self.engine)
         self.records = OperatorRecords(self.engine, turn=self.turn)
 
@@ -441,8 +450,22 @@ class PolicyCheckLog:
 
     @contextmanager
     def turn(self, customer_id: str) -> Iterator[None]:
-        """Answer one check for this customer at a time, from reading to holding."""
-        with self._locks[zlib.crc32(customer_id.encode()) % len(self._locks)]:
+        """Serialize a customer's whole check, including its receipt chain append."""
+        if self.engine.dialect.name == "sqlite":
+            with self._locks[zlib.crc32(customer_id.encode()) % len(self._locks)]:
+                yield
+            return
+        with self.engine.begin() as conn:
+            if self.engine.dialect.name == "postgresql":
+                stmt = pg_insert(customer_locks).values(customer_id=customer_id).on_conflict_do_nothing()
+            elif self.engine.dialect.name == "mysql":
+                stmt = mysql_insert(customer_locks).values(customer_id=customer_id).prefix_with("IGNORE")
+            else:
+                raise RuntimeError(f"customer locking is not supported for {self.engine.dialect.name}")
+            conn.execute(stmt)
+            conn.execute(select(customer_locks.c.customer_id)
+                         .where(customer_locks.c.customer_id == customer_id)
+                         .with_for_update()).first()
             yield
 
     # -- checks ---------------------------------------------------------------------
