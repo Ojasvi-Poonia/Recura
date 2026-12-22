@@ -53,6 +53,7 @@ three weeks - so the summary gives the open count beside the rate rather than a 
 from __future__ import annotations
 
 import argparse
+import json
 import threading
 import uuid
 from collections import Counter
@@ -92,6 +93,7 @@ from .assignment import (
 from .clock import Clock, SystemClock
 from .ingest.audit_report import BLOCKED_LABEL, Bucket, buckets
 from .ingest.webhook import SUCCESS_EVENTS
+from .ledger import receipts as hash_receipts
 from .ledger.store import Ledger, ledger_entries, make_append_only, make_entry
 from .market import get_market
 from .models import (
@@ -277,6 +279,7 @@ class ShadowRecorder:
         if isinstance(self.assignment_salt, str):
             self.assignment_salt = AssignmentSalt.of(self.assignment_salt)
         metadata.create_all(self.ledger.engine)
+        hash_receipts.install(self.ledger.engine)
         _add_salt_version_column(self.ledger.engine)
         _refuse_a_second_salt(self.ledger.engine, self.assignment_salt)
         for table in metadata.tables:
@@ -372,20 +375,20 @@ class ShadowRecorder:
             try:
                 with self.ledger.engine.begin() as conn:
                     if receipt_id:
-                        conn.execute(receipts.insert().values(
-                            receipt_id=receipt_id, received_at=now.isoformat()))
+                        self._insert_row(conn, receipts, {
+                            "receipt_id": receipt_id, "received_at": now.isoformat()})
                     entries = _entries(conn, event.event_id)
                     # Keys and arm in the same transaction as the decision: an episode
                     # that can be ticked must also be joinable to the payment ending it.
-                    _insert_missing(conn, episode_keys, [
-                        {"correlation_key": key, "event_id": event.event_id}
-                        for key in dict.fromkeys((event.event_id, *keys))])
                     # Stored now, before any outcome can be known. A second decision for
                     # the same failure keeps the first assignment, and a customer seen
                     # before keeps their first arm.
                     _insert_missing(conn, assignments, [{
                         "event_id": event.event_id, "customer_id": event.customer_id,
-                        **self._arm_for(conn, event.customer_id)}])
+                        **self._arm_for(conn, event.customer_id)}], now)
+                    _insert_missing(conn, episode_keys, [
+                        {"correlation_key": key, "event_id": event.event_id}
+                        for key in dict.fromkeys((event.event_id, *keys))], now)
                     if len(entries) >= MAX_DECISIONS:
                         # The episode has had every decision the loop allows; a further
                         # failure on it is recorded as seen, not decided again.
@@ -488,6 +491,13 @@ class ShadowRecorder:
             action_result=ActionResult(executed=False, action=decision.action),
             clock_time=now,
         ), conn)
+        entry = conn.execute(select(ledger_entries).where(
+            ledger_entries.c.entry_id == uuid.uuid5(
+                uuid.NAMESPACE_OID, f"{SHADOW_ARM}:{event.event_id}:{sequence}").hex
+        )).mappings().one()
+        row = dict(entry)
+        hash_receipts.append(conn, ledger_entries, row,
+                             chain_owner(ledger_entries.name, row), now)
         self._schedule(conn, event, sequence + 1, self.agent.next_look(decision, verdict, now))
 
     def _schedule(self, conn, event: RiskEvent, sequence: int, due: datetime) -> None:
@@ -496,7 +506,7 @@ class ShadowRecorder:
         if sequence >= MAX_DECISIONS or _past_horizon(event, due, self.agent.policy):
             return
         _insert_missing(conn, follow_ups, [{
-            "event_id": event.event_id, "sequence": sequence, "due_at": _utc(due)}])
+            "event_id": event.event_id, "sequence": sequence, "due_at": _utc(due)}], due)
 
     def _closed(self, event: RiskEvent, sequence: int, now: datetime,
                 stopped_at: Iterable[datetime]) -> bool:
@@ -517,7 +527,7 @@ class ShadowRecorder:
     def _insert(self, table: Table, **row: str) -> None:
         try:
             with self.ledger.engine.begin() as conn:
-                conn.execute(table.insert().values(**row))
+                self._insert_row(conn, table, row)
         except IntegrityError:
             pass   # a redelivery of something already recorded; the first row stands
 
@@ -535,10 +545,14 @@ class ShadowRecorder:
                     present = conn.execute(select(table).where(
                         *(table.c[name] == row[name] for name in key_columns))).first()
                     if present is None:
-                        conn.execute(table.insert().values(**row))
+                        self._insert_row(conn, table, row)
         except IntegrityError:
             for row in rows:
                 self._insert(table, **row)
+
+    def _insert_row(self, conn, table: Table, row: dict) -> None:
+        conn.execute(table.insert().values(**row))
+        hash_receipts.append(conn, table, row, chain_owner(table.name, row), self.clock.now())
 
     # -- reading it back ----------------------------------------------------------
 
@@ -733,13 +747,33 @@ def _refuse_a_second_salt(engine: Engine, salt: AssignmentSalt) -> None:
             f"new database for the new salt, or restore the old salt setting.")
 
 
-def _insert_missing(conn, table: Table, rows: list[dict]) -> None:
+def chain_owner(table_name: str, row: dict) -> str:
+    """Choose a receipt chain using only columns on the receipted row."""
+    customer_id = row.get("customer_id")
+    if customer_id:
+        return customer_id
+    if table_name == ledger_entries.name:
+        state = row["observed_state"]
+        if isinstance(state, str):
+            state = json.loads(state)
+        customer_id = state.get("customer_id")
+        if customer_id:
+            return customer_id
+    if row.get("event_id"):
+        return f"episode:{row['event_id']}"
+    if row.get("correlation_key"):
+        return f"episode:{row['correlation_key']}"
+    return f"event:{row.get('receipt_id', 'unknown')}"
+
+
+def _insert_missing(conn, table: Table, rows: list[dict], now: datetime) -> None:
     """Insert the rows not already there, in the caller's transaction."""
     key_columns = [c.name for c in table.primary_key.columns]
     for row in rows:
         if conn.execute(select(table).where(
                 *(table.c[name] == row[name] for name in key_columns))).first() is None:
             conn.execute(table.insert().values(**row))
+            hash_receipts.append(conn, table, row, chain_owner(table.name, row), now)
 
 
 def _stop_query(event_id: str | None = None):

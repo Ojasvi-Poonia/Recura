@@ -32,8 +32,8 @@ neutrality is the reason it exists.
 | Policy contract, 23 rules, outside the model's reach | `policy.yaml`, `src/policy/` | Every rule has a test proving it blocks and a provenance entry; the benchmark runs a frozen 20-rule copy |
 | Operator records | `POST /records/*`, `src/policy/records.py` | Consent, opt-out, debit attempts and pre-debit notices; the stricter of record and caller wins |
 | `recura` command and package | `pip install` from GitHub, `src/cli.py` | `classify`, `check`, `rules status`, `audit`, `serve`; CI installs the wheel on three OSes. Not on PyPI yet |
-| Advisory MCP server | `recura mcp`, `src/mcp_server.py` | Registry metadata ready; listing waits on PyPI release |
-| Tamper-evident receipts | `recura receipts sign`, `recura verify` | Per-customer hash chains, Ed25519-signed roots; contract-check tables only |
+| Advisory MCP server | `recura mcp`, `src/mcp_server.py` | Takes proposals only; unknown facts answer `cannot_check`. Registry metadata ready; listing waits on PyPI release |
+| Tamper-evident receipts | `recura receipts sign`, `recura verify` | Contract-check and shadow-ledger rows covered by per-customer (or episode/event) hash chains and Ed25519-signed roots |
 | Append-only ledger | `src/ledger/` | Database triggers; proven on SQLite only (see "Now") |
 | Benchmark with holdout, A/A, placebo, ablations, sweep, replay | `make eval` and friends | Byte-identical across runs |
 | Bring-your-own-data import and audit report | `make import`, `make audit` | Eight gateway profiles; export mapping is partial for Braintree and Juspay (see `GATEWAYS.md`) |
