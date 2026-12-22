@@ -1,5 +1,7 @@
 # Recura
 
+<!-- mcp-name: io.github.Ojasvi-Poonia/recura -->
+
 **The open-source decision and compliance layer for failed payments.** It explains each
 failure, prices every next step in money (doing nothing included), checks retries and
 customer contacts against a contract no model can change, and reports what recovery added
@@ -99,6 +101,25 @@ One self-contained HTML page ([sample](docs/sample_audit.html)): how much is rec
 from the customer at all, which failures are your own integration bugs, what the agent
 would do first, what the policy contract would refuse, and how much of the file the
 taxonomy understood. It says on the page that it is a triage and not a forecast.
+
+**2. Audit contacts already made.** This reads a neutral sender log and checks each
+contact against the live `policy.yaml` engine. The required header is exactly
+`customer_ref,channel,sent_at,sender,template_id`; timestamps need an ISO-8601 offset.
+Blank templates are treated as missing, so the registered-template rule can block them.
+Set `RECURA_AUDIT_KEY` to a deployment secret (or pass `--key-file`). Customer refs are
+locally HMAC-SHA256 pseudonymized and never included in reports.
+
+```bash
+export RECURA_AUDIT_KEY='deployment-secret'
+make contact-audit FILE=data/samples/contact_log.csv OUT=reports/contacts.html
+recura contact-audit data/samples/contact_log.csv --json
+```
+
+The HTML and breach CSV are offline. With `--db`, contacts lacking a prior allowed gate
+check are listed only when gate records store the same HMAC pseudonym in
+`customer_id`. Existing gate rows generally contain sender-supplied ids, so they cannot
+be matched safely to raw-ref audit input; configure both sides to store the same
+pseudonyms before relying on that comparison.
 
 | Gateway | Profile | Codes translated, from its own docs |
 |---|---|---|
