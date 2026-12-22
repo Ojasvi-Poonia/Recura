@@ -121,11 +121,25 @@ def append(conn: Connection, table: Table, row: dict[str, Any], customer_id: str
     seq, prev = (last[0] + 1, bytes.fromhex(last[1])) if last else (1, GENESIS)
     digest = row_hash(table, row)
     chained = link(prev, digest)
-    pk = next(iter(table.primary_key.columns)).name
+    pk = source_id(table, row)
     conn.execute(receipts.insert().values(
-        chain=chain, seq=seq, source_table=table.name, source_id=str(row[pk]),
+        chain=chain, seq=seq, source_table=table.name, source_id=pk,
         row_hash=digest, chain_hash=chained, at=now.astimezone(UTC).isoformat()))
     return chained
+
+
+def source_id(table: Table, row: dict[str, Any]) -> str:
+    """Stable identifier for single and composite primary keys.
+
+    A single key is stored as it is: the receipt sits in the same database as the row it
+    names, and only signed roots leave it. A composite key is stored as the sha256 of its
+    canonical JSON, so it always fits the 64-character column and carries no ids.
+    """
+    if len(table.primary_key.columns) == 1:
+        return str(row[next(iter(table.primary_key.columns)).name])
+    keys = {c.name: row[c.name] for c in table.primary_key.columns}
+    encoded = json.dumps(keys, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
 # --- signing --------------------------------------------------------------------------
@@ -211,7 +225,7 @@ def verify(engine: Engine, tables: Iterable[Table], customer_of: Callable[[str, 
     with engine.begin() as conn:
         all_receipts = conn.execute(select(receipts).order_by(receipts.c.chain,
                                                               receipts.c.seq)).mappings().all()
-        rows = {name: {str(r[next(iter(t.primary_key.columns)).name]): dict(r)
+        rows = {name: {source_id(t, dict(r)): dict(r)
                        for r in conn.execute(select(t)).mappings()}
                 for name, t in by_name.items()}
         roots = conn.execute(select(receipt_roots)).mappings().all()
@@ -246,9 +260,9 @@ def verify(engine: Engine, tables: Iterable[Table], customer_of: Callable[[str, 
             out.rows += 1
 
     for name, table_rows in rows.items():
-        for source_id in table_rows:
-            if (name, source_id) not in seen:
-                out.failures.append(f"{name} {source_id}: a row with no receipt was inserted")
+        for row_id in table_rows:
+            if (name, row_id) not in seen:
+                out.failures.append(f"{name} {row_id}: a row with no receipt was inserted")
 
     latest_signed: dict[str, int] = {}
     by_place = {(r["chain"], r["seq"]): r["chain_hash"] for r in all_receipts}

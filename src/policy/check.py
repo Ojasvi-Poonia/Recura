@@ -918,13 +918,19 @@ def receipted_tables() -> tuple[Table, ...]:
     return (*metadata.tables.values(), *record_metadata.tables.values())
 
 
+def policy_receipt_owner(engine: Engine, table_name: str, row: dict) -> str:
+    """Return a policy receipt's customer owner under the contract log rules."""
+    if table_name == "policy_hold_releases":
+        with engine.connect() as conn:
+            return conn.execute(select(policy_checks.c.customer_id).where(
+                policy_checks.c.check_id == row["check_id"]
+            )).scalar_one_or_none() or ""
+    return row["customer_id"]
+
+
 def verify_receipts(log: PolicyCheckLog, trusted_public_key: str | None = None):
     """Check every receipt, chain and signed root in a contract-check database."""
-    owners = {r["check_id"]: r["customer_id"] for r in log.all_check_owners()}
-
     def owner(table_name: str, row: dict) -> str:
-        if table_name == "policy_hold_releases":
-            return owners.get(row["check_id"], "")
-        return row["customer_id"]
+        return policy_receipt_owner(log.engine, table_name, row)
 
     return receipts.verify(log.engine, receipted_tables(), owner, trusted_public_key)

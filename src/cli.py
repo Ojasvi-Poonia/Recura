@@ -170,6 +170,35 @@ def _check_log(url: str):
     return PolicyCheckLog(create_engine(url, future=True))
 
 
+def _receipt_tables(engine):
+    from sqlalchemy import inspect
+
+    from . import shadow
+    from .ledger.store import ledger_entries
+    from .policy.check import receipted_tables
+
+    present = set(inspect(engine).get_table_names())
+    tables = list(receipted_tables())
+    if ledger_entries.name in present:
+        tables.append(ledger_entries)
+    tables.extend(t for t in shadow.metadata.tables.values() if t.name in present)
+    return tuple(t for t in tables if t.name in present)
+
+
+def _verify_database(engine, trusted_key):
+    from . import shadow
+    from .ledger import receipts
+    from .policy.check import policy_receipt_owner, receipted_tables
+
+    tables = _receipt_tables(engine)
+    policy_names = {table.name for table in receipted_tables()}
+
+    def owner(name, row):
+        return (policy_receipt_owner(engine, name, row) if name in policy_names else
+                shadow.chain_owner(name, row))
+    return receipts.verify(engine, tables, owner, trusted_key)
+
+
 def cmd_receipts(args: argparse.Namespace) -> int:
     from .ledger import receipts
 
@@ -185,7 +214,10 @@ def cmd_receipts(args: argparse.Namespace) -> int:
         if not seed:
             print("set RECURA_RECEIPT_KEY (recura receipts keygen makes one)", file=sys.stderr)
             return 2
-        root = receipts.sign(_check_log(args.db).engine, seed, _now(None))
+        from sqlalchemy import create_engine
+        engine = create_engine(args.db, future=True)
+        receipts.install(engine)
+        root = receipts.sign(engine, seed, _now(None))
     except RuntimeError as exc:
         print(exc, file=sys.stderr)
         return 2
@@ -197,10 +229,10 @@ def cmd_receipts(args: argparse.Namespace) -> int:
 
 
 def cmd_verify(args: argparse.Namespace) -> int:
-    from .policy.check import verify_receipts
+    from sqlalchemy import create_engine
 
     try:
-        result = verify_receipts(_check_log(args.db), args.public_key)
+        result = _verify_database(create_engine(args.db, future=True), args.public_key)
     except RuntimeError as exc:
         print(exc, file=sys.stderr)
         return 2
