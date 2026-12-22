@@ -142,6 +142,18 @@ def cmd_audit(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_contact_audit(args: argparse.Namespace) -> int:
+    from .ingest.contact_audit import main as contact_audit_main
+
+    argv = ["--file", args.file]
+    argv += ["--db", args.db] if args.db else []
+    argv += ["--out", args.out] if args.out else []
+    argv += ["--csv-out", args.csv_out] if args.csv_out else []
+    argv += ["--key-file", args.key_file] if args.key_file else []
+    argv += ["--json"] if args.json else []
+    return contact_audit_main(argv)
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     try:
         import uvicorn
@@ -273,6 +285,15 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--major", action="store_true", help="amounts are in rupees, not paise")
     p.add_argument("--out", help="where to write the HTML")
     p.set_defaults(fn=cmd_audit)
+
+    p = sub.add_parser("contact-audit", help="Audit a sender contact log against the contract.")
+    p.add_argument("file")
+    p.add_argument("--db", help="gate database; matches HMAC-pseudonymized customer ids")
+    p.add_argument("--out", help="where to write the offline HTML report")
+    p.add_argument("--csv-out", help="where to write the breaches CSV (defaults beside HTML)")
+    p.add_argument("--key-file", help="file containing the deployment HMAC key")
+    p.add_argument("--json", action="store_true", help="print a JSON summary")
+    p.set_defaults(fn=cmd_contact_audit)
 
     p = sub.add_parser("serve", help="Run the webhook receiver and contract check.")
     p.add_argument("--host", default="127.0.0.1")
