@@ -1,0 +1,43 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Ojasvi-Poonia/recura",
+  "description": "Advisory gate for payment recovery; never sends messages or moves money.",
+  "repository": {
+    "url": "https://github.com/Ojasvi-Poonia/Recura",
+    "source": "github"
+  },
+  "version": "0.2.0.dev0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "recura",
+      "version": "0.2.0.dev0",
+      "runtimeHint": "uvx",
+      "runtimeArguments": [
+        {
+          "type": "named",
+          "name": "--from",
+          "value": "recura[mcp]",
+          "description": "recura mcp needs the mcp extra"
+        }
+      ],
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ],
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "RECURA_SHADOW_DB",
+          "description": "Optional database URL holding operator records (recura mcp --db).",
+          "isRequired": false,
+          "isSecret": false
+        }
+      ]
+    }
+  ]
+}
