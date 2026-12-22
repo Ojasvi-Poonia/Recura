@@ -53,7 +53,7 @@ One database, the URL in `RECURA_SHADOW_DB`. The tables, all insert-only:
 | `shadow_episode_keys`, `shadow_stops`, `shadow_follow_ups`, `webhook_receipts` | Joins, settlements, scheduled looks, delivery ids | `src/shadow.py` |
 | `policy_checks`, `policy_contacts`, `policy_holds`, `policy_hold_releases` | The contract check's record | `src/policy/check.py` |
 | `consent_records`, `opt_out_records`, `debit_attempts`, `pre_debit_notices` | Operator records the check reads | `src/policy/records.py` |
-| `receipts`, `receipt_roots` | A hash chain over every row above, and the operator's signed roots. Hashes only: no customer id, amount or decision | `src/ledger/receipts.py` |
+| `receipts`, `receipt_roots` | Hash chains over contract-check records and all shadow ledger rows, plus the operator's signed roots. Hashes only: no customer id, amount or decision | `src/ledger/receipts.py` |
 
 Reading any of it back over HTTP needs `RECURA_API_KEY`. Anyone with the database file
 can read all of it, so protect the file the way you protect any database of payment
