@@ -1,0 +1,39 @@
+# The contract check with PostgreSQL 16 keeping its record.
+#
+#   export RECURA_API_KEY=$(openssl rand -hex 32)
+#   docker compose up --build
+#   curl -s localhost:8000/health
+#
+# The gate is published on localhost only. The database is not published at all, so its
+# password never leaves the compose network. The gate connects as the database owner
+# because it installs the append-only triggers at start-up; a deployment that wants a
+# narrower runtime role creates the tables and triggers first, as that owner.
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: recura
+      POSTGRES_PASSWORD: recura
+      POSTGRES_DB: recura
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U recura -d recura"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  gate:
+    build: .
+    image: recura-gate
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      RECURA_API_KEY: ${RECURA_API_KEY:?set RECURA_API_KEY}
+      RECURA_SHADOW_DB: postgresql+psycopg://recura:recura@db:5432/recura
+    ports:
+      - "127.0.0.1:8000:8000"
+
+volumes:
+  pgdata:

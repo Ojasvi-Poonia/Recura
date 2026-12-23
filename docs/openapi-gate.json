@@ -1,0 +1,1472 @@
+{
+  "components": {
+    "schemas": {
+      "ActionType": {
+        "enum": [
+          "NO_ACTION",
+          "RETRY_NOW",
+          "RETRY_SCHEDULED",
+          "SWITCH_METHOD",
+          "NUDGE",
+          "ESCALATE_HUMAN"
+        ],
+        "title": "ActionType",
+        "type": "string"
+      },
+      "BlockedRule": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "rule_id": {
+            "title": "Rule Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule_id",
+          "reason"
+        ],
+        "title": "BlockedRule",
+        "type": "object"
+      },
+      "Channel": {
+        "enum": [
+          "sms",
+          "whatsapp",
+          "email",
+          "voice"
+        ],
+        "title": "Channel",
+        "type": "string"
+      },
+      "CheckResult": {
+        "properties": {
+          "allowed": {
+            "title": "Allowed",
+            "type": "boolean"
+          },
+          "blocked_by": {
+            "items": {
+              "$ref": "#/components/schemas/BlockedRule"
+            },
+            "title": "Blocked By",
+            "type": "array"
+          },
+          "check_id": {
+            "title": "Check Id",
+            "type": "string"
+          },
+          "checked_at": {
+            "format": "date-time",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "history": {
+            "$ref": "#/components/schemas/HistoryUsed"
+          },
+          "logged": {
+            "title": "Logged",
+            "type": "boolean"
+          },
+          "required_action": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActionType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rules_evaluated": {
+            "title": "Rules Evaluated",
+            "type": "integer"
+          },
+          "send_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Send At"
+          }
+        },
+        "required": [
+          "check_id",
+          "checked_at",
+          "allowed",
+          "blocked_by",
+          "rules_evaluated",
+          "logged",
+          "history"
+        ],
+        "title": "CheckResult",
+        "type": "object"
+      },
+      "ConfirmedContact": {
+        "additionalProperties": false,
+        "description": "A contact the caller has made. Send it after the message goes, not before.",
+        "properties": {
+          "channel": {
+            "$ref": "#/components/schemas/Channel"
+          },
+          "check_id": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check Id"
+          },
+          "contact_ref": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Ref"
+          },
+          "contacted_at": {
+            "format": "date-time",
+            "title": "Contacted At",
+            "type": "string"
+          },
+          "customer_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Customer Id",
+            "type": "string"
+          },
+          "event_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Event Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "customer_id",
+          "channel",
+          "contacted_at"
+        ],
+        "title": "ConfirmedContact",
+        "type": "object"
+      },
+      "ConsentRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "channel": {
+            "$ref": "#/components/schemas/Channel"
+          },
+          "customer_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Customer Id",
+            "type": "string"
+          },
+          "ref": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ref"
+          },
+          "status": {
+            "enum": [
+              "given",
+              "withdrawn"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "customer_id",
+          "channel",
+          "status",
+          "at"
+        ],
+        "title": "ConsentRecord",
+        "type": "object"
+      },
+      "ContactEntry": {
+        "description": "One recorded contact, judged against the contract as it stands.",
+        "properties": {
+          "breaches": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Breaches",
+            "type": "array"
+          },
+          "channel": {
+            "$ref": "#/components/schemas/Channel"
+          },
+          "check_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check Id"
+          },
+          "checked": {
+            "title": "Checked",
+            "type": "boolean"
+          },
+          "contact_id": {
+            "title": "Contact Id",
+            "type": "string"
+          },
+          "contacted_at": {
+            "format": "date-time",
+            "title": "Contacted At",
+            "type": "string"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "contact_id",
+          "event_id",
+          "channel",
+          "contacted_at",
+          "check_id",
+          "checked",
+          "breaches"
+        ],
+        "title": "ContactEntry",
+        "type": "object"
+      },
+      "ContactRecorded": {
+        "properties": {
+          "already_recorded": {
+            "title": "Already Recorded",
+            "type": "boolean"
+          },
+          "checked": {
+            "title": "Checked",
+            "type": "boolean"
+          },
+          "contact_id": {
+            "title": "Contact Id",
+            "type": "string"
+          },
+          "recorded_contacts_last_7d": {
+            "title": "Recorded Contacts Last 7D",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "contact_id",
+          "checked",
+          "already_recorded",
+          "recorded_contacts_last_7d"
+        ],
+        "title": "ContactRecorded",
+        "type": "object"
+      },
+      "CustomerState": {
+        "additionalProperties": false,
+        "description": "What the caller knows about this customer and this episode. All of it observable.",
+        "properties": {
+          "attempts_made": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Attempts Made",
+            "type": "integer"
+          },
+          "attempts_this_mandate_cycle": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Attempts This Mandate Cycle",
+            "type": "integer"
+          },
+          "broken_promise_to_pay": {
+            "default": false,
+            "title": "Broken Promise To Pay",
+            "type": "boolean"
+          },
+          "consented_channels": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Channel"
+            },
+            "title": "Consented Channels",
+            "type": "array"
+          },
+          "contacts_last_7d": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Contacts Last 7D",
+            "type": "integer"
+          },
+          "disputed": {
+            "default": false,
+            "title": "Disputed",
+            "type": "boolean"
+          },
+          "escalations_today": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Escalations Today",
+            "type": "integer"
+          },
+          "last_contact_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Contact At"
+          },
+          "late_authorised": {
+            "default": false,
+            "title": "Late Authorised",
+            "type": "boolean"
+          },
+          "merchant_actions_today": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Merchant Actions Today",
+            "type": "integer"
+          },
+          "merchant_spend_today_paise": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Merchant Spend Today Paise",
+            "type": "integer"
+          },
+          "opted_out": {
+            "default": false,
+            "title": "Opted Out",
+            "type": "boolean"
+          },
+          "opted_out_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opted Out At"
+          },
+          "paid": {
+            "default": false,
+            "title": "Paid",
+            "type": "boolean"
+          },
+          "pre_debit_notice_sent_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pre Debit Notice Sent At"
+          }
+        },
+        "title": "CustomerState",
+        "type": "object"
+      },
+      "DebitAttemptRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "customer_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Customer Id",
+            "type": "string"
+          },
+          "event_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Event Id",
+            "type": "string"
+          },
+          "mandate_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mandate Id"
+          },
+          "ref": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ref"
+          },
+          "sequence": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sequence"
+          }
+        },
+        "required": [
+          "customer_id",
+          "event_id",
+          "at"
+        ],
+        "title": "DebitAttemptRecord",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HistoryUsed": {
+        "description": "Which contact history the answer rests on, and whether the caller's matched.",
+        "properties": {
+          "caller_contacts_last_7d": {
+            "title": "Caller Contacts Last 7D",
+            "type": "integer"
+          },
+          "caller_under_reported": {
+            "title": "Caller Under Reported",
+            "type": "boolean"
+          },
+          "contacts_last_7d": {
+            "title": "Contacts Last 7D",
+            "type": "integer"
+          },
+          "held_contacts": {
+            "default": 0,
+            "title": "Held Contacts",
+            "type": "integer"
+          },
+          "held_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Held Until"
+          },
+          "last_contact_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Contact At"
+          },
+          "recorded_contacts_last_7d": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recorded Contacts Last 7D"
+          },
+          "records": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecordsUsed"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "caller_contacts_last_7d",
+          "recorded_contacts_last_7d",
+          "contacts_last_7d",
+          "last_contact_at",
+          "caller_under_reported"
+        ],
+        "title": "HistoryUsed",
+        "type": "object"
+      },
+      "HoldReleased": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "check_id": {
+            "title": "Check Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "released",
+              "already_lapsed",
+              "already_released"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "check_id",
+          "status",
+          "at"
+        ],
+        "title": "HoldReleased",
+        "type": "object"
+      },
+      "OptOutRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "customer_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Customer Id",
+            "type": "string"
+          },
+          "ref": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ref"
+          }
+        },
+        "required": [
+          "customer_id",
+          "at"
+        ],
+        "title": "OptOutRecord",
+        "type": "object"
+      },
+      "PreDebitNoticeRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "customer_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Customer Id",
+            "type": "string"
+          },
+          "mandate_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Mandate Id",
+            "type": "string"
+          },
+          "ref": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ref"
+          },
+          "sequence": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sequence"
+          }
+        },
+        "required": [
+          "customer_id",
+          "mandate_id",
+          "at"
+        ],
+        "title": "PreDebitNoticeRecord",
+        "type": "object"
+      },
+      "ProposedAction": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/ActionType"
+          },
+          "amount_paise": {
+            "minimum": 0.0,
+            "title": "Amount Paise",
+            "type": "integer"
+          },
+          "channel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Channel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "customer": {
+            "$ref": "#/components/schemas/CustomerState"
+          },
+          "customer_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Customer Id",
+            "type": "string"
+          },
+          "episode_started_at": {
+            "format": "date-time",
+            "title": "Episode Started At",
+            "type": "string"
+          },
+          "event_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Event Id",
+            "type": "string"
+          },
+          "failure_reason": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Reason"
+          },
+          "failure_source": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Source"
+          },
+          "mandate_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mandate Id"
+          },
+          "method": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method"
+          },
+          "purpose": {
+            "default": "recovery",
+            "enum": [
+              "recovery",
+              "consent_request"
+            ],
+            "title": "Purpose",
+            "type": "string"
+          },
+          "scheduled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduled At"
+          },
+          "sequence": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sequence"
+          },
+          "source_type": {
+            "default": "payment",
+            "enum": [
+              "payment",
+              "checkout",
+              "mandate",
+              "invoice"
+            ],
+            "title": "Source Type",
+            "type": "string"
+          },
+          "template_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Template Id"
+          }
+        },
+        "required": [
+          "event_id",
+          "customer_id",
+          "action",
+          "amount_paise",
+          "episode_started_at"
+        ],
+        "title": "ProposedAction",
+        "type": "object"
+      },
+      "RecordStored": {
+        "properties": {
+          "already_recorded": {
+            "title": "Already Recorded",
+            "type": "boolean"
+          },
+          "record_id": {
+            "title": "Record Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "record_id",
+          "already_recorded"
+        ],
+        "title": "RecordStored",
+        "type": "object"
+      },
+      "RecordsUsed": {
+        "description": "What the record said, beside what the caller said, for the fields records cover.",
+        "properties": {
+          "attempts_made": {
+            "title": "Attempts Made",
+            "type": "integer"
+          },
+          "attempts_this_mandate_cycle": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempts This Mandate Cycle"
+          },
+          "caller_looser_on": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Caller Looser On",
+            "type": "array"
+          },
+          "consented_channels": {
+            "items": {
+              "$ref": "#/components/schemas/Channel"
+            },
+            "title": "Consented Channels",
+            "type": "array"
+          },
+          "gate_actions_today": {
+            "title": "Gate Actions Today",
+            "type": "integer"
+          },
+          "gate_escalations_today": {
+            "title": "Gate Escalations Today",
+            "type": "integer"
+          },
+          "gate_spend_today_paise": {
+            "title": "Gate Spend Today Paise",
+            "type": "integer"
+          },
+          "opted_out": {
+            "title": "Opted Out",
+            "type": "boolean"
+          },
+          "opted_out_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opted Out At"
+          },
+          "pre_debit_notice_sent_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pre Debit Notice Sent At"
+          }
+        },
+        "required": [
+          "consented_channels",
+          "opted_out",
+          "opted_out_at",
+          "attempts_made",
+          "attempts_this_mandate_cycle",
+          "pre_debit_notice_sent_at",
+          "gate_actions_today",
+          "gate_spend_today_paise",
+          "gate_escalations_today"
+        ],
+        "title": "RecordsUsed",
+        "type": "object"
+      },
+      "ReleaseRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "title": "ReleaseRequest",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "Checks a proposed retry or contact against the contract. Never sends a message or moves money. v0.x interfaces are unstable until 1.0.",
+    "title": "Recura contract check",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "gate_health_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Gate Health Health Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Gate Health"
+      }
+    },
+    "/policy/check": {
+      "post": {
+        "description": "May this action be taken? Answered by policy.yaml, never by a model.\n\nRecorded in the same database as shadow mode when RECURA_SHADOW_DB is set; the reply\nsays whether it was (`logged`), and counts contacts from that record as well as from\nwhat the caller reports. Nothing is executed.",
+        "operationId": "policy_check_policy_check_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposedAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Policy Check"
+      }
+    },
+    "/policy/contacts": {
+      "post": {
+        "description": "Record a contact the caller has made, so later checks count it.",
+        "operationId": "policy_contact_policy_contacts_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmedContact"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactRecorded"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Policy Contact"
+      }
+    },
+    "/policy/customers/{customer_id}/contacts": {
+      "get": {
+        "description": "Every recorded contact for one customer, each judged against the contract.",
+        "operationId": "customer_contacts_policy_customers__customer_id__contacts_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "customer_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Customer Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ContactEntry"
+                  },
+                  "title": "Response Customer Contacts Policy Customers  Customer Id  Contacts Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Customer Contacts"
+      }
+    },
+    "/policy/holds/{check_id}/release": {
+      "post": {
+        "description": "Give back the slot an allowed contact check holds, because it will not be sent.",
+        "operationId": "policy_hold_release_policy_holds__check_id__release_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "check_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Check Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ReleaseRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HoldReleased"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Policy Hold Release"
+      }
+    },
+    "/records/consent": {
+      "post": {
+        "description": "A consent given or withdrawn on one channel. A withdrawal is a new row.",
+        "operationId": "record_consent_records_consent_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsentRecord"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordStored"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record Consent"
+      }
+    },
+    "/records/debit-attempts": {
+      "post": {
+        "description": "A debit attempt made, with its mandate and sequence number when it is a mandate.",
+        "operationId": "record_debit_attempt_records_debit_attempts_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DebitAttemptRecord"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordStored"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record Debit Attempt"
+      }
+    },
+    "/records/opt-out": {
+      "post": {
+        "description": "The customer asked not to be contacted.",
+        "operationId": "record_opt_out_records_opt_out_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OptOutRecord"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordStored"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record Opt Out"
+      }
+    },
+    "/records/pre-debit-notices": {
+      "post": {
+        "description": "A pre-debit notice sent to the customer for a mandate.",
+        "operationId": "record_pre_debit_notice_records_pre_debit_notices_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreDebitNoticeRecord"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordStored"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record Pre Debit Notice"
+      }
+    }
+  }
+}
