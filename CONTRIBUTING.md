@@ -1,0 +1,92 @@
+# Contributing to Recura
+
+Thanks for helping. Recura is a decision and compliance layer for failed payments. It
+never sends a message and never moves money, and every contribution has to keep that
+promise. Please read [CLAUDE.md](CLAUDE.md) for the design rules before a large change.
+
+## Setting up
+
+```bash
+make install     # Python 3.11+; creates .venv with every extra
+make seed        # the frozen synthetic cohort; the tests need it
+make test
+make eval        # the headline table; it must not change unless you meant it to
+```
+
+No API key is needed. The language-model path replays from `fixtures/`.
+
+## What every pull request keeps true
+
+- **`make eval` is byte-identical** unless the pull request is about the benchmark and
+  says why the output moved. CI runs it twice and diffs the runs.
+- **The frozen generator stays frozen.** `eval/generate_cohort.py` changes only through its
+  post-freeze change log.
+- **Nothing sends, retries or captures.** `tests/test_invariants.py` walks the imports. A
+  surface that only checks (the gate, the MCP server) never imports the decision engine
+  or a model provider.
+- **Every count the docs quote is current.** Run `make counts` after changing a code list
+  or the contract. Don't quote counts that change with every commit, such as the number
+  of tests.
+- **Lint what you touch.** `ruff check` on the files you change. Don't reformat
+  neighbouring code.
+- **A line in [CHANGELOG.md](CHANGELOG.md)** under Unreleased for anything a user would
+  notice.
+
+## Sign your commits (DCO)
+
+Recura uses the [Developer Certificate of Origin](https://developercertificate.org/), not a
+contributor licence agreement. By signing off, you certify that you wrote the change or
+have the right to submit it under Apache-2.0 ([LICENSING.md](LICENSING.md)). Add the line
+with `-s`:
+
+```bash
+git commit -s -m "feat: ..."
+```
+
+This adds `Signed-off-by: Your Name <you@example.com>`. Unsigned commits can't be merged.
+
+## Transcribing codes and rules
+
+Recura's value rests on code lists and rules that someone can check against the source.
+A table recalled from memory is how invented categories get in, so the procedure is
+strict.
+
+**Gateway failure codes**
+
+1. Find the gateway's own published table: its documentation, not a blog, an SDK comment
+   or another library's copy.
+2. Transcribe it verbatim into `data/psp_codes/<gateway>.csv`, one row per published code,
+   with the gateway's own wording. Leave out nothing that is a customer-facing failure. If
+   you skip rows (refund-stage codes, for example), say which and why.
+3. Cite the URL and the date you read it in the profile's header
+   (`config/psp/<gateway>.yaml`) and in [docs/GATEWAYS.md](docs/GATEWAYS.md).
+4. Translate each code to a reason that `src/taxonomy/mapping.py` already maps. A profile
+   adds no categories. Mark judgement calls with a comment beside them, and leave out a
+   code you're unsure of: it passes through as unknown, which is the honest outcome.
+5. `make test`. `tests/test_psp.py` fails until every transcribed code is translated.
+   Then `make counts`.
+
+See [docs/PSP_PROFILES.md](docs/PSP_PROFILES.md) for the profile format.
+
+**Regulatory rules**
+
+1. Read the regulation's own text: the RBI, NPCI or TRAI document, not a press report or a
+   vendor's summary.
+2. In `policy.yaml`'s `provenance`, give the source, URL, clause, a verbatim quote, the
+   issue and effective dates, the date you read it, and whom it binds. That marks it
+   `verified: true`.
+3. If you couldn't read the original, mark it `verified: false` and say what is missing in
+   `todo`. Never present a rule as verified that isn't.
+4. Give the rule a test that makes it fire and one that makes it pass.
+   `tests/test_policy.py` fails on a rule without a complete provenance entry.
+
+## Reporting a vulnerability
+
+Privately, as [SECURITY.md](SECURITY.md) describes. Please don't open a public issue for it.
+
+## Good first contributions
+
+- A gateway's published code list that isn't transcribed yet, or rows a profile leaves out
+  (see the "What is missing" column in [docs/GATEWAYS.md](docs/GATEWAYS.md)).
+- A `verified: false` rule in `policy.yaml` whose original text you can read and quote.
+- An export mapping that's still partial (Braintree, Juspay).
