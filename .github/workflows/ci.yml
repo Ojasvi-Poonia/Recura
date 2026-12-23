@@ -130,7 +130,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: npm install -g @anthropic-ai/claude-code
+      # Pinned to the version the plugin was validated with; bump it on purpose.
+      - run: npm install -g @anthropic-ai/claude-code@2.1.332
       - name: Validate the marketplace and the plugin
         run: |
           claude plugin validate . --strict

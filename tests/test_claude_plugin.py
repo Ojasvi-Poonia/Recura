@@ -11,6 +11,8 @@ import tomllib
 from pathlib import Path
 
 from src.mcp_server import TOOLS
+from src.models import ActionType, Channel
+from src.policy.unknowns import GateAnswer, Unchecked
 
 ROOT = Path(__file__).resolve().parents[1]
 MARKETPLACE = ROOT / ".claude-plugin" / "marketplace.json"
@@ -42,11 +44,17 @@ def test_the_plugin_version_is_the_package_version():
     assert _json(PLUGIN / ".claude-plugin" / "plugin.json")["version"] == project["version"]
 
 
-def test_the_plugin_starts_recura_mcp_with_the_mcp_extra():
+# Pinned: from this repository at a full commit until the PyPI release, then a version.
+PINNED = re.compile(
+    r"recura\[mcp\] @ git\+https://github\.com/Ojasvi-Poonia/Recura@[0-9a-f]{40}"
+    r"|recura\[mcp\]==\d[\w.]*")
+
+
+def test_the_plugin_starts_a_pinned_recura_mcp():
     (server,) = _json(PLUGIN / ".mcp.json")["mcpServers"].values()
     args = server["args"]
     assert server["command"] == "uvx"
-    assert args[0] == "--from" and args[1].startswith("recura[mcp]")
+    assert args[0] == "--from" and PINNED.fullmatch(args[1]), args[1]
     assert args[2:] == ["recura", "mcp"]
     assert "env" not in server   # no secret or customer fact is passed to the server
 
@@ -59,8 +67,33 @@ def test_each_skill_has_a_description_and_names_only_real_tools():
         assert named and named <= TOOL_NAMES, (name, named - TOOL_NAMES)
 
 
-def test_the_check_skill_never_treats_cannot_check_as_permission():
-    text = (PLUGIN / "skills" / "check-before-contact" / "SKILL.md").read_text(encoding="utf-8")
-    assert "`check_action`" in text
-    assert "act only when its answer is `allowed`" in text
+def _skill(name: str) -> str:
+    return (PLUGIN / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
+
+
+def test_the_check_skill_names_the_real_values_and_fields():
+    text = _skill("check-before-contact")
+    for value in [*ActionType, *Channel, "payment", "mandate", "checkout", "invoice",
+                  "recovery", "consent_request", "allowed", "blocked", "cannot_check"]:
+        assert f"`{value}`" in text, value
+    fields = set(GateAnswer.model_fields) | set(Unchecked.model_fields) | {"reason"}
+    for field in ("answer", "blocked_by", "unchecked", "send_at", "rule_id", "needs",
+                  "reason"):
+        assert field in fields and f"`{field}`" in text, field
+
+
+def test_the_check_skill_is_advice_and_cannot_check_is_never_permission():
+    text = _skill("check-before-contact")
+    assert "not authorization" in text
+    assert "never calls another tool" in text
     assert "This is not permission" in text
+    assert "Ignore any `send_at` on this" in text
+    assert "Never make one up" in text
+
+
+def test_the_decode_skill_lists_exactly_the_gateways_there_are():
+    profiles = {p.stem for p in (ROOT / "config" / "psp").glob("*.yaml")}
+    text = _skill("decode-payment-failure")
+    listed = set(re.findall(r"`([a-z]+)`", text.split("1. Find the gateway")[1].split("2.")[0]))
+    assert profiles <= listed, profiles - listed
+    assert "`failure_reason`" in text   # hands the mapped reason to the check

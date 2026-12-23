@@ -82,8 +82,9 @@ and an unknown fact answers `cannot_check`, never `allowed`.
 
 Install it with `pip install "recura[mcp] @ git+https://github.com/Ojasvi-Poonia/Recura"`.
 
-In Claude Code, the plugin brings the server with two skills, `decode-payment-failure` and
-`check-before-contact` (it needs [uv](https://docs.astral.sh/uv/)):
+In Claude Code, the plugin brings the server, pinned to a reviewed commit, with two
+skills: `decode-payment-failure` and `check-before-contact`. It needs
+[uv](https://docs.astral.sh/uv/).
 
 ```
 /plugin install recura --marketplace Ojasvi-Poonia/Recura
