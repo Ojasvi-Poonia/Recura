@@ -52,7 +52,7 @@ from .models import (
     Recoverability,
     RiskEvent,
 )
-from .policy.engine import EpisodeState, evaluate, load_policy
+from .policy.engine import EpisodeState, evaluate, is_blocked, load_policy  # noqa: F401 (re-exported)
 from .taxonomy.mapping import classify
 
 MAX_DECISIONS = 5           # section 1: "typically 1-5 decisions"
@@ -78,16 +78,6 @@ LOOK_AGAIN_AFTER_ACTION = timedelta(hours=6)
 DIAGNOSIS_SHRINKAGE = float(os.getenv("RECURA_DIAGNOSIS_SHRINKAGE", "0.35"))
 CONTACT_ACTIONS = {ActionType.NUDGE, ActionType.ESCALATE_HUMAN}
 RETRY_ACTIONS = {ActionType.RETRY_NOW, ActionType.RETRY_SCHEDULED, ActionType.SWITCH_METHOD}
-
-
-def is_blocked(decision: Decision, verdict: PolicyVerdict) -> bool:
-    """Did the contract stop an action the arithmetic wanted?
-
-    A refusal is not a block. `run_episode` records NO_ACTION before it looks at the
-    verdict, and a preview has to read the pair the same way - otherwise doing nothing
-    about a merchant's own integration bug is reported as an action the policy refused.
-    """
-    return decision.action is not ActionType.NO_ACTION and not verdict.allowed
 
 
 class Observe(Protocol):

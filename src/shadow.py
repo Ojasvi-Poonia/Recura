@@ -80,7 +80,7 @@ from sqlalchemy import (
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 
-from .agent import MAX_DECISIONS, RETRY_ACTIONS, Agent, is_blocked
+from .agent import MAX_DECISIONS, RETRY_ACTIONS, Agent
 from .assignment import (
     HOLDOUT,
     HOLDOUT_FRACTION,
@@ -105,7 +105,7 @@ from .models import (
     Recoverability,
     RiskEvent,
 )
-from .policy.engine import load_policy
+from .policy.engine import is_blocked, load_policy
 
 SHADOW_ARM = "shadow"
 DEFAULT_DB_URL = "sqlite:///recura_shadow.db"

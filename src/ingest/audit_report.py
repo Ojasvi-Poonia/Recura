@@ -93,7 +93,8 @@ def buckets(pairs: Iterable[tuple[str, int]]) -> tuple[Bucket, ...]:
 def _proposed_actions(events: list[RiskEvent]) -> tuple[list[tuple[str, int]],
                                                        list[tuple[str, int]]]:
     """What survives the policy gate, per event, and which rule stopped what did not."""
-    from ..agent import Agent, is_blocked
+    from ..agent import Agent
+    from ..policy.engine import is_blocked
 
     agent = Agent.for_preview()
     actions: list[tuple[str, int]] = []

@@ -572,6 +572,18 @@ def _escalation_threshold(ctx: Ctx) -> RuleOutcome:
 # --------------------------------------------------------------------------
 
 
+def is_blocked(decision: Decision, verdict: PolicyVerdict) -> bool:
+    """Did the contract stop an action the arithmetic wanted?
+
+    A refusal is not a block. `run_episode` records NO_ACTION before it looks at the
+    verdict, and a preview has to read the pair the same way - otherwise doing nothing
+    about a merchant's own integration bug is reported as an action the policy refused.
+    Lives here, not in `agent.py`, so the contract check can answer without importing the
+    decision stack.
+    """
+    return decision.action is not ActionType.NO_ACTION and not verdict.allowed
+
+
 def evaluate(decision: Decision, state: EpisodeState, now: datetime,
              policy: dict | None = None) -> PolicyVerdict:
     """Evaluate every rule. Deterministic, total, and never raises on policy grounds."""
