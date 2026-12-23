@@ -236,7 +236,7 @@ def test_a_release_cannot_be_rewritten_or_undone_by_hand(log, statement):
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv(api.SHADOW_DB_ENV, f"sqlite:///{tmp_path / 'api.db'}")
     monkeypatch.setenv(api.API_KEY_ENV, API_KEY)
-    monkeypatch.setattr(api, "_clock", VirtualClock(NOW))
+    monkeypatch.setattr(api.gate, "_clock", VirtualClock(NOW))
     api._recorder_for.cache_clear()
     api._check_log_for.cache_clear()
     client = TestClient(api.app)

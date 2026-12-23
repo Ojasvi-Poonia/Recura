@@ -42,6 +42,7 @@ neutrality is the reason it exists.
 | Shadow episodes that run their course in real time | `ShadowRecorder.tick()`, `make shadow-tick` | Follow-ups scheduled on the loop's spacing, replayable on a virtual clock |
 | Shadow ledger lookup by event id | `GET /shadow/episodes/{event_id}`, `make shadow-episode ID=pay_1` | Opening failure, decision history with EVs and policy reasons, outcome and next look |
 | Arm assignment on arrival, and an A/A check on live traffic | `src/assignment.py`, `make shadow-report` | Both arms untreated; no live test yet |
+| Contract check served alone | `recura serve --gate-only`, `make serve-gate`, `src/api/gate.py` | Check, contacts, holds and records without the agent, model providers or shadow mode; an import-graph test and a fresh-process test keep it that way |
 | Contract check for other systems | `POST /policy/check` | Counts contacts from its own record and the caller's, whichever is stricter; PostgreSQL 16 and MySQL 8 serialize each customer's checks across workers |
 | Contact record, judged against the contract | `POST /policy/contacts`, `make contact-export` | Single tenant; an allowed check holds the slot in one server process; `POST /policy/holds/{check_id}/release` gives it back early |
 | Sender contact-log audit | `make contact-audit`, `recura contact-audit` | Offline HTML and breach CSV; local HMAC pseudonyms; evaluates the live contract. Database comparison requires gate customer ids stored as the same pseudonyms |
@@ -83,7 +84,6 @@ otherwise.
 | **Generated counts** | Test, rule and code-row counts in the docs come from a script, or are removed |
 | **Simulated sends labelled as simulated** | `make eval` prints "Messages sent (simulated)", and README and RESULTS follow. The eval reference output moves by that label only, in its own commit with the reason stated |
 | **Assignment salt from configuration** | `make serve` reads the salt from the environment, records a salt version (never the value) with each arm, and warns at start-up when it is the public default |
-| **Serve the contract check without loading the decision stack** | `is_blocked` lives outside `agent.py`, the gate imports no language-model module, and the AST invariant covers the gate |
 
 ### Next: current rules, installable, reachable from agents
 
