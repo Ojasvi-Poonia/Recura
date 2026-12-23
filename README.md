@@ -398,6 +398,7 @@ make replay      # what different policy contracts would have cost
 make voice       # Hinglish recovery audio samples
 make audit FILE=…  PSP=…     # recovery audit of your own export
 make serve SHADOW=1          # shadow mode; then: make shadow-report
+make serve-gate              # only the contract check, without the decision engine
 ```
 
 ---

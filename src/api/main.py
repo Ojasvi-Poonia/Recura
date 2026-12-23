@@ -9,7 +9,8 @@ an append-only ledger, and nothing is executed (src/shadow.py). With
 RECURA_SHADOW_TICK_SECONDS set too, the server takes each episode's later looks as they
 come due. POST /policy/check puts
 an action some other system wants to take to the same contract, and POST /policy/contacts
-records the contacts it then makes (src/policy/check.py). All of these need
+records the contacts it then makes (src/policy/check.py); those routes live in
+src/api/gate.py, which can also be served alone. All of these need
 RECURA_API_KEY; with no key configured they are closed. Shadow mode assigns each
 customer an arm with the salt in RECURA_ASSIGNMENT_SALT, and warns at start-up when that
 is unset and the public default is used (src/assignment.py).
@@ -20,58 +21,40 @@ Secrets come from the environment, never from source (rules/common/security.md).
 from __future__ import annotations
 
 import asyncio
-import hmac
 import json
 import logging
 import os
 import sys
-import threading
 from contextlib import asynccontextmanager, suppress
 from functools import lru_cache
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Path, Request
+from fastapi import Depends, FastAPI, HTTPException, Path, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import create_engine
-from sqlalchemy.engine import Engine
 
-from ..agent import is_blocked
 from ..assignment import SALT_ENV, salt_from_env
-from ..clock import SystemClock
 from ..ingest.gateways import gateways, get_gateway, secret_env, secret_for
 from ..ingest.webhook import IdempotencyStore, IngestResult, Outcome
 from ..ledger.store import Ledger
-from ..policy.check import (
-    MAX_ID_LENGTH,
-    MAX_REASON_LENGTH,
-    CheckResult,
-    ConfirmedContact,
-    ContactEntry,
-    ContactRecorded,
-    ContactRejected,
-    HoldNotFound,
-    HoldNotReleasable,
-    HoldReleased,
-    PolicyCheckLog,
-    ProposedAction,
-    check,
-)
-from ..policy.records import (
-    ConsentRecord,
-    DebitAttemptRecord,
-    OptOutRecord,
-    PreDebitNoticeRecord,
-    RecordRejected,
-    RecordStored,
-)
+from ..policy.check import MAX_ID_LENGTH
+from ..policy.engine import is_blocked
 from ..shadow import ShadowEpisode, ShadowRecorder, ShadowSummary, read_episode
+from . import gate
+from .gate import (  # noqa: F401 (re-exported for callers and tests)
+    API_KEY_ENV,
+    SHADOW_DB_ENV,
+    CheckLogDep,
+    ReleaseRequest,
+    _check_log_for,
+    _engine_for,
+    check_log,
+    require_api_key,
+    require_check_log,
+)
 
 WEBHOOK_SECRET_ENV = "RAZORPAY_WEBHOOK_SECRET"
-SHADOW_DB_ENV = "RECURA_SHADOW_DB"
 TICK_ENV = "RECURA_SHADOW_TICK_SECONDS"
-API_KEY_ENV = "RECURA_API_KEY"
 
 
 class JsonFormatter(logging.Formatter):
@@ -147,13 +130,6 @@ async def _lifespan(_app: FastAPI):
 
 app = FastAPI(title="Recura", version="0.1.0", lifespan=_lifespan)
 _store = IdempotencyStore()
-_clock = SystemClock()   # the process edge: the one place real time is allowed in
-
-
-@lru_cache(maxsize=4)
-def _engine_for(url: str) -> Engine:
-    """One engine per database URL, shared by shadow mode and the contract check."""
-    return create_engine(url, future=True)
 
 
 @lru_cache(maxsize=4)
@@ -166,36 +142,6 @@ def shadow_recorder() -> ShadowRecorder | None:
     """The shadow recorder, if shadow mode is on. One per database URL."""
     url = os.getenv(SHADOW_DB_ENV)
     return _recorder_for(url) if url else None
-
-
-_check_log_lock = threading.Lock()
-
-
-def _check_log_for(url: str) -> PolicyCheckLog:
-    # One log per URL, and so one set of customer locks: two first requests racing an
-    # empty cache would otherwise each build a log and take different locks.
-    with _check_log_lock:
-        return _new_check_log(url)
-
-
-_check_log_for.cache_clear = lambda: _new_check_log.cache_clear()  # type: ignore[attr-defined]
-
-
-@lru_cache(maxsize=4)
-def _new_check_log(url: str) -> PolicyCheckLog:
-    # Not through the shadow recorder: that builds an agent, with its priors and LLM
-    # provider, and the contract check must answer without either.
-    return PolicyCheckLog(_engine_for(url))
-
-
-def require_api_key(authorization: str = Header(default="")) -> None:
-    """Bearer-token check for anything that reads recorded data. Fails closed."""
-    expected = os.getenv(API_KEY_ENV)
-    if not expected:
-        raise HTTPException(status_code=503, detail=f"{API_KEY_ENV} not configured")
-    supplied = authorization.removeprefix("Bearer ").strip()
-    if not hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8")):
-        raise HTTPException(status_code=401, detail="invalid API key")
 
 
 @app.get("/health")
@@ -230,7 +176,7 @@ async def gateway_webhook(gateway_name: str, request: Request) -> dict:
 
     raw = await request.body()  # RAW bytes, before any parsing (section 7)
     headers = {k.lower(): v for k, v in request.headers.items()}
-    if not gateway.verify(raw, headers, secret, _clock.now()):
+    if not gateway.verify(raw, headers, secret, gate._clock.now()):
         _log("webhook.signature_rejected", gateway=gateway.name)
         raise HTTPException(status_code=401, detail="signature mismatch")
 
@@ -331,113 +277,10 @@ def shadow_episode(
     url = os.getenv(SHADOW_DB_ENV)
     if not url:
         raise HTTPException(status_code=503, detail=f"shadow mode is off: set {SHADOW_DB_ENV}")
-    episode = read_episode(_engine_for(url), event_id, _clock)
+    episode = read_episode(_engine_for(url), event_id, gate._clock)
     if episode is None:
         raise HTTPException(status_code=404, detail="shadow episode not found")
     return episode
 
 
-def check_log() -> PolicyCheckLog | None:
-    url = os.getenv(SHADOW_DB_ENV)
-    return _check_log_for(url) if url else None
-
-
-def require_check_log() -> PolicyCheckLog:
-    log = check_log()
-    if log is None:
-        raise HTTPException(status_code=503,
-                            detail=f"no contact record is kept: set {SHADOW_DB_ENV}")
-    return log
-
-
-CheckLogDep = Annotated[PolicyCheckLog, Depends(require_check_log)]
-
-
-@app.post("/policy/check", response_model=CheckResult,
-          dependencies=[Depends(require_api_key)])
-def policy_check(proposal: ProposedAction) -> CheckResult:
-    """May this action be taken? Answered by policy.yaml, never by a model.
-
-    Recorded in the same database as shadow mode when RECURA_SHADOW_DB is set; the reply
-    says whether it was (`logged`), and counts contacts from that record as well as from
-    what the caller reports. Nothing is executed.
-    """
-    return check(proposal, _clock.now, check_log())
-
-
-@app.post("/policy/contacts", response_model=ContactRecorded,
-          dependencies=[Depends(require_api_key)])
-def policy_contact(contact: ConfirmedContact, log: CheckLogDep) -> ContactRecorded:
-    """Record a contact the caller has made, so later checks count it."""
-    try:
-        return log.confirm(contact, _clock.now)
-    except ContactRejected as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-
-
-class ReleaseRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    reason: str | None = Field(default=None, max_length=MAX_REASON_LENGTH)
-
-
-@app.post("/policy/holds/{check_id}/release", response_model=HoldReleased,
-          dependencies=[Depends(require_api_key)])
-def policy_hold_release(
-    check_id: Annotated[str, Path(min_length=1, max_length=MAX_ID_LENGTH)],
-    log: CheckLogDep,
-    body: ReleaseRequest | None = None,
-) -> HoldReleased:
-    """Give back the slot an allowed contact check holds, because it will not be sent."""
-    try:
-        return log.release(check_id, _clock.now, body.reason if body else None)
-    except HoldNotFound as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except HoldNotReleasable as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-
-
-@app.get("/policy/customers/{customer_id}/contacts", response_model=list[ContactEntry],
-         dependencies=[Depends(require_api_key)])
-def customer_contacts(
-    customer_id: Annotated[str, Path(min_length=1, max_length=MAX_ID_LENGTH)],
-    log: CheckLogDep,
-) -> list[ContactEntry]:
-    """Every recorded contact for one customer, each judged against the contract."""
-    return log.contacts(customer_id)
-
-
-# -- operator records: the facts a verdict rests on (src/policy/records.py) ----------
-
-def _write_record(write, record) -> RecordStored:
-    try:
-        return write(record, _clock.now())
-    except RecordRejected as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-
-
-@app.post("/records/consent", response_model=RecordStored,
-          dependencies=[Depends(require_api_key)])
-def record_consent(record: ConsentRecord, log: CheckLogDep) -> RecordStored:
-    """A consent given or withdrawn on one channel. A withdrawal is a new row."""
-    return _write_record(log.records.consent, record)
-
-
-@app.post("/records/opt-out", response_model=RecordStored,
-          dependencies=[Depends(require_api_key)])
-def record_opt_out(record: OptOutRecord, log: CheckLogDep) -> RecordStored:
-    """The customer asked not to be contacted."""
-    return _write_record(log.records.opt_out, record)
-
-
-@app.post("/records/debit-attempts", response_model=RecordStored,
-          dependencies=[Depends(require_api_key)])
-def record_debit_attempt(record: DebitAttemptRecord, log: CheckLogDep) -> RecordStored:
-    """A debit attempt made, with its mandate and sequence number when it is a mandate."""
-    return _write_record(log.records.debit_attempt, record)
-
-
-@app.post("/records/pre-debit-notices", response_model=RecordStored,
-          dependencies=[Depends(require_api_key)])
-def record_pre_debit_notice(record: PreDebitNoticeRecord, log: CheckLogDep) -> RecordStored:
-    """A pre-debit notice sent to the customer for a mandate."""
-    return _write_record(log.records.pre_debit_notice, record)
+app.include_router(gate.router)

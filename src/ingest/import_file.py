@@ -339,7 +339,8 @@ def main() -> None:
     print(f"\n  AT RISK                {market.money(total)}  across {len(events):,} events")
 
     if args.decide:
-        from ..agent import Agent, is_blocked
+        from ..agent import Agent
+        from ..policy.engine import is_blocked
 
         agent = Agent.for_preview()
         print(f"\n{rule}\n  WHAT THE AGENT WOULD DO  (first {args.limit}; nothing is sent)\n{rule}")

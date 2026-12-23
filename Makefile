@@ -4,7 +4,7 @@ VENV ?= ./.venv/bin
 # FIRST command in the README quickstart - failed outright on 3.11 and 3.12.
 PYTHON ?= python3
 PORT ?= 8000
-.PHONY: help install test seed run eval ablate sweep replay contact-audit
+.PHONY: help install test seed run eval ablate sweep replay contact-audit serve-gate
 
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-10s\033[0m %s\n",$$1,$$2}'
@@ -35,6 +35,9 @@ SHADOW_DB ?= sqlite:///recura_shadow.db
 
 serve:  ## run the webhook receiver on :8000; SHADOW=1 also decides and logs, sending nothing
 	$(if $(SHADOW),RECURA_SHADOW_DB=$(SHADOW_DB) RECURA_SHADOW_TICK_SECONDS=60 )$(VENV)/python -m uvicorn src.api.main:app --host 127.0.0.1 --port $(PORT)
+
+serve-gate:  ## serve only the contract check on :8000 (needs RECURA_API_KEY; RECURA_SHADOW_DB keeps records)
+	$(VENV)/python -m uvicorn src.api.gate:gate_app --host 127.0.0.1 --port $(PORT)
 
 shadow-tick:  ## decide due shadow follow-ups once (cron), only when the server is not ticking itself
 	$(VENV)/python -m src.shadow --db $(SHADOW_DB) --tick

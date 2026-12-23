@@ -205,7 +205,7 @@ def test_shadow_tables_described_as_insert_only_are_enforced_by_the_database(tmp
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv(api.SHADOW_DB_ENV, f"sqlite:///{tmp_path / 'api.db'}")
     monkeypatch.setenv(api.API_KEY_ENV, API_KEY)
-    monkeypatch.setattr(api, "_clock", VirtualClock(NOW))
+    monkeypatch.setattr(api.gate, "_clock", VirtualClock(NOW))
     api._recorder_for.cache_clear()
     api._check_log_for.cache_clear()
     yield TestClient(api.app)
