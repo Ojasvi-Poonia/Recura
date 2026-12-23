@@ -110,6 +110,9 @@ CONTACT_ACTIONS = frozenset({ActionType.NUDGE, ActionType.ESCALATE_HUMAN})
 # then never sent does not keep a customer from being contacted for the rest of the day.
 HOLD_FOR = timedelta(minutes=15)
 SLOT_HELD_RULE = "check.slot_held"
+# Recorded in place of an allowance when a rule the contract passed reads a fact nobody
+# recorded: the caller was told "cannot check", so the record must not say "allowed".
+CANNOT_CHECK_RULE = "check.cannot_check"
 MAX_REASON_LENGTH = 200
 # Checks for one customer are serialised; checks for different customers mostly are not.
 LOCK_STRIPES = 64
@@ -865,22 +868,36 @@ def _hold(check_id: str, proposal: ProposedAction, verdict: PolicyVerdict,
 
 
 def check(proposal: ProposedAction, now: Now, log: PolicyCheckLog | None = None,
-          policy: dict | None = None) -> CheckResult:
+          policy: dict | None = None, unchecked: tuple[str, ...] = ()) -> CheckResult:
     """Answer, and write the answer down if there is somewhere to write it.
 
     The record is written BEFORE the answer is returned. A caller that is told "allowed"
     and then acts must never be able to hold an answer the log does not contain. With a
     log, an allowed contact also holds its slot, written in the same transaction.
+
+    `unchecked` names rules whose facts nobody recorded (src/policy/unknowns.py). Passing
+    them with nothing else wrong is not an allowance: the check is answered and recorded
+    as refused by CANNOT_CHECK_RULE, holds no slot and offers no send time.
     """
     if log is None:
-        return _answer(proposal, _read(now), None, policy)
+        return _answer(proposal, _read(now), None, policy, unchecked)
     with log.turn(proposal.customer_id):
-        return _answer(proposal, _read(now), log, policy)
+        return _answer(proposal, _read(now), log, policy, unchecked)
+
+
+def _cannot_check(verdict: PolicyVerdict, unchecked: tuple[str, ...]) -> PolicyVerdict:
+    reason = ("Not checked: " + ", ".join(unchecked)
+              + " read facts nobody has recorded.")[:MAX_REASON_LENGTH]
+    return verdict.model_copy(update={
+        "allowed": False, "modified_params": None,
+        "rules_blocked": (BlockedRule(rule_id=CANNOT_CHECK_RULE, reason=reason),)})
 
 
 def _answer(proposal: ProposedAction, now: datetime, log: PolicyCheckLog | None,
-            policy: dict | None) -> CheckResult:
+            policy: dict | None, unchecked: tuple[str, ...] = ()) -> CheckResult:
     verdict, history = _verdict(proposal, log, now, policy)
+    if unchecked and verdict.allowed:
+        verdict = _cannot_check(verdict, unchecked)
     # A new send time is only offered for an action that may be sent at all. Returning
     # one beside "blocked" reads as "try again at nine", which is not what was decided.
     shifted = (verdict.modified_params or {}).get("scheduled_at") if verdict.allowed else None
