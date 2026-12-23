@@ -53,10 +53,10 @@ The benchmark below is synthetic, and there is a limit to what synthetic data ca
 So the repo also reads yours. Each step asks for a little more trust than the last,
 and none of them contacts a customer.
 
-**0. Or install the command.** No clone needed. Not on PyPI yet, so install from GitHub:
+**0. Or install the command.** No clone needed:
 
 ```bash
-pip install "recura @ git+https://github.com/Ojasvi-Poonia/Recura"
+pip install recura
 recura classify --gateway stripe --code insufficient_funds
 recura check --action RETRY_NOW --source mandate --method upi --amount 49900
 recura rules status          # every rule, its kind and its citation
@@ -84,7 +84,7 @@ and an unknown fact answers `cannot_check`, never `allowed`.
     "command": "recura", "args": ["mcp", "--db", "sqlite:///recura_shadow.db"] } } }
 ```
 
-Install it with `pip install "recura[mcp] @ git+https://github.com/Ojasvi-Poonia/Recura"`.
+Install it with `pip install "recura[mcp]"`.
 
 In Claude Code, the plugin brings the server, pinned to a reviewed commit, with two
 skills: `decode-payment-failure` and `check-before-contact`. It needs
@@ -99,7 +99,7 @@ receipt in a per-customer hash chain. `recura receipts sign` signs the chain hea
 your Ed25519 key; publish the root anywhere you do not control, and `recura verify --public-key <hex>`
 proves offline that no row has been edited, dropped or slipped in since, even by whoever
 runs the database. Receipts hold hashes only. See
-[ADR 0011](docs/adr/0011-tamper-evident-receipts.md).
+[ADR 0011](https://github.com/Ojasvi-Poonia/Recura/blob/main/docs/adr/0011-tamper-evident-receipts.md).
 
 **1. Audit an export.** No integration, no keys.
 
@@ -109,7 +109,7 @@ make audit FILE=data/samples/example_failures.csv MAJOR=1    # writes reports/�
 make audit FILE=charges.json PSP=stripe                       # a gateway's export, as exported
 ```
 
-One self-contained HTML page ([sample](docs/sample_audit.html)): how much is recoverable
+One self-contained HTML page ([sample](https://github.com/Ojasvi-Poonia/Recura/blob/main/docs/sample_audit.html)): how much is recoverable
 from the customer at all, which failures are your own integration bugs, what the agent
 would do first, what the policy contract would refuse, and how much of the file the
 taxonomy understood. It says on the page that it is a triage and not a forecast.
@@ -143,12 +143,12 @@ pseudonyms before relying on that comparison.
 | Adyen | `PSP=adyen` | all 41 refusal reasons |
 | Braintree | `PSP=braintree` | all 110 decline codes and the 2109–2999 range |
 | Checkout.com | `PSP=checkout` | all 189 soft, hard and risk codes; API payment objects |
-| anything else | none | a CSV with `event_id`, `amount`, `failed_at`; see [`docs/PSP_PROFILES.md`](docs/PSP_PROFILES.md) |
+| anything else | none | a CSV with `event_id`, `amount`, `failed_at`; see [`docs/PSP_PROFILES.md`](https://github.com/Ojasvi-Poonia/Recura/blob/main/docs/PSP_PROFILES.md) |
 
 Live webhooks are received from Razorpay, Stripe and Cashfree directly, and from any other
 system through one signed neutral format that names its gateway's profile. One failure gets the
 same diagnosis whichever gateway sent it. What each table covers, what could not be read
-(PayU, NPCI's own list), and how to add a gateway: [`docs/GATEWAYS.md`](docs/GATEWAYS.md).
+(PayU, NPCI's own list), and how to add a gateway: [`docs/GATEWAYS.md`](https://github.com/Ojasvi-Poonia/Recura/blob/main/docs/GATEWAYS.md).
 
 A profile is one YAML file. It may not invent: a test fails if it translates a code to a
 reason the taxonomy does not map, and a code it does not list is counted as unrecognised
@@ -234,15 +234,15 @@ any contact rule it broke (outside hours, over the weekly cap, too soon after th
 `make contact-export OUT=contacts.csv` writes every customer's. That is the record of when
 and how often each customer was contacted, with the breaches already found. Details,
 and the limits of the hold (one server process), are in
-[`src/policy/check.py`](src/policy/check.py).
+[`src/policy/check.py`](https://github.com/Ojasvi-Poonia/Recura/blob/main/src/policy/check.py).
 
 **4. A live test against a holdout is not in this repository.** Recura never sends, and a
 live Razorpay key is refused at construction. A live test runs on a sender's own system
-with a reserved holdout, listed under Later in [`docs/ROADMAP.md`](docs/ROADMAP.md).
+with a reserved holdout, listed under Later in [`docs/ROADMAP.md`](https://github.com/Ojasvi-Poonia/Recura/blob/main/docs/ROADMAP.md).
 
 What a preview knows: the proposed actions in steps 1 and 2 start from priors the agent
 learned on the synthetic cohort, capped at twenty pseudo-observations
-([`src/decide/priors.py`](src/decide/priors.py)). They show the decision path. They are
+([`src/decide/priors.py`](https://github.com/Ojasvi-Poonia/Recura/blob/main/src/decide/priors.py)). They show the decision path. They are
 not tuned to your customers, and the benchmark itself never sees them.
 
 ---
@@ -284,7 +284,7 @@ compared against **its own** randomised holdout:
 receivables, and the intervals widen exactly as the samples shrink — mandate has 291 control
 events, receivables 193. That is the whole explanation for why the two smallest surfaces
 have the widest bands, and it is a power story rather than a capability one.
-How many customers a real holdout needs is in [docs/POWER.md](docs/POWER.md)
+How many customers a real holdout needs is in [docs/POWER.md](https://github.com/Ojasvi-Poonia/Recura/blob/main/docs/POWER.md)
 (`make power-table`).
 
 Reporting them separately was not decoration. In an earlier revision checkout abandonment
@@ -416,7 +416,7 @@ make serve-gate              # only the contract check, without the decision eng
 ```
 
 The contract check also ships as a non-root service image (routes in
-[docs/openapi-gate.json](docs/openapi-gate.json)):
+[docs/openapi-gate.json](https://github.com/Ojasvi-Poonia/Recura/blob/main/docs/openapi-gate.json)):
 
 ```bash
 docker build -t recura-gate .                     # the gate; the benchmark is Dockerfile.bench
@@ -537,7 +537,7 @@ not going to claim it earns its place on evidence this unstable.
 
 ## How sensitive is this to our assumptions?
 
-Every grade-C parameter in [`eval/CALIBRATION.md`](eval/CALIBRATION.md) is an assumption.
+Every grade-C parameter in [`eval/CALIBRATION.md`](https://github.com/Ojasvi-Poonia/Recura/blob/main/eval/CALIBRATION.md) is an assumption.
 `make sweep` re-runs everything across ten parameterisations:
 
 | Parameterisation | Holdout | Lift | 95% CI |
@@ -567,7 +567,7 @@ how much more effective a human agent is than an automated contact — is the la
 lever in the simulator, and it was uncited until an audit caught it. Halved to 1.30, the
 result drops to +4.26pp and still excludes zero. The magnitude of our headline depends
 heavily on that constant; the existence of the effect does not. Grounding and grade in
-[`eval/CALIBRATION.md`](eval/CALIBRATION.md) section 8.
+[`eval/CALIBRATION.md`](https://github.com/Ojasvi-Poonia/Recura/blob/main/eval/CALIBRATION.md) section 8.
 
 `make replay` answers the adjacent question — what a different *contract* would cost:
 
@@ -632,7 +632,7 @@ Under-budgeting is what actually destroys value: the action budget at 200/day co
    points across revisions without the model changing, purely from fixing defects
    elsewhere. Treat any single ablation reading, including ours, with suspicion.
 
-Full detail in [`RESULTS.md`](RESULTS.md).
+Full detail in [`RESULTS.md`](https://github.com/Ojasvi-Poonia/Recura/blob/main/RESULTS.md).
 
 ---
 
@@ -683,7 +683,7 @@ vulnerability, which is documented rather than quietly patched.
 
 ## Why it is built this way
 
-Ten [architecture decision records](docs/adr/) cover the contestable choices — no agent
+Ten [architecture decision records](https://github.com/Ojasvi-Poonia/Recura/blob/main/docs/adr/) cover the contestable choices — no agent
 framework, expected value over rules, the policy gate outside the model's reach,
 determinism from fixtures rather than temperature, and the calibration study that made us
 shrink our own model's confidence. Each records what we rejected and why.
@@ -717,13 +717,13 @@ demo/                 webhook and shadow-mode scripts, Hinglish voice samples
 
 | File | What it is |
 |---|---|
-| [`RESULTS.md`](RESULTS.md) | Full evidence: every table, every control, nine failure cases |
-| [`ARCHITECTURE.md`](ARCHITECTURE.md) | Data flow, the three separated authorities, failure modes |
-| [`docs/adr/`](docs/adr/) | Decision records — why no framework, why EV over rules |
-| [`docs/PSP_PROFILES.md`](docs/PSP_PROFILES.md) | Reading another gateway's export; adding a profile |
-| [`docs/ROADMAP.md`](docs/ROADMAP.md) | What is built, what is not, and what comes next |
-| [`docs/DATA_HANDLING.md`](docs/DATA_HANDLING.md) | What a deployment stores, where, and what never leaves the machine |
-| [`SECURITY.md`](SECURITY.md) | How to report a vulnerability, and what counts as one |
+| [`RESULTS.md`](https://github.com/Ojasvi-Poonia/Recura/blob/main/RESULTS.md) | Full evidence: every table, every control, nine failure cases |
+| [`ARCHITECTURE.md`](https://github.com/Ojasvi-Poonia/Recura/blob/main/ARCHITECTURE.md) | Data flow, the three separated authorities, failure modes |
+| [`docs/adr/`](https://github.com/Ojasvi-Poonia/Recura/blob/main/docs/adr/) | Decision records — why no framework, why EV over rules |
+| [`docs/PSP_PROFILES.md`](https://github.com/Ojasvi-Poonia/Recura/blob/main/docs/PSP_PROFILES.md) | Reading another gateway's export; adding a profile |
+| [`docs/ROADMAP.md`](https://github.com/Ojasvi-Poonia/Recura/blob/main/docs/ROADMAP.md) | What is built, what is not, and what comes next |
+| [`docs/DATA_HANDLING.md`](https://github.com/Ojasvi-Poonia/Recura/blob/main/docs/DATA_HANDLING.md) | What a deployment stores, where, and what never leaves the machine |
+| [`SECURITY.md`](https://github.com/Ojasvi-Poonia/Recura/blob/main/SECURITY.md) | How to report a vulnerability, and what counts as one |
 
 Run `make test` for the suite, and `make counts` to check every count the docs quote
 against the files behind it.
@@ -749,14 +749,14 @@ keys only — a live Razorpay key is refused at construction.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md): DCO sign-off, and how to transcribe a gateway's codes
+See [CONTRIBUTING.md](https://github.com/Ojasvi-Poonia/Recura/blob/main/CONTRIBUTING.md): DCO sign-off, and how to transcribe a gateway's codes
 or a regulation's text so a reader can check it. Changes are listed in
-[CHANGELOG.md](CHANGELOG.md). Security reports go privately, as [SECURITY.md](SECURITY.md)
+[CHANGELOG.md](https://github.com/Ojasvi-Poonia/Recura/blob/main/CHANGELOG.md). Security reports go privately, as [SECURITY.md](https://github.com/Ojasvi-Poonia/Recura/blob/main/SECURITY.md)
 describes.
 
 ## Licence
 
-[Apache-2.0](LICENSE). Use it, change it, ship it; keep the notice. See [`NOTICE`](NOTICE)
+[Apache-2.0](https://github.com/Ojasvi-Poonia/Recura/blob/main/LICENSE). Use it, change it, ship it; keep the notice. See [`NOTICE`](https://github.com/Ojasvi-Poonia/Recura/blob/main/NOTICE)
 for the note on gateway trademarks and transcribed error codes, and
-[`LICENSING.md`](LICENSING.md) for what contributions and the transcribed tables are
+[`LICENSING.md`](https://github.com/Ojasvi-Poonia/Recura/blob/main/LICENSING.md) for what contributions and the transcribed tables are
 licensed under.

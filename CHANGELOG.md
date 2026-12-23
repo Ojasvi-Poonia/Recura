@@ -5,10 +5,13 @@ Notable changes to Recura, newest first. The format follows
 [semantic versioning](https://semver.org/), and v0.x interfaces are unstable until 1.0.
 Every pull request that changes behaviour adds a line under **Unreleased**.
 
-## Unreleased (0.2.0)
+## Unreleased
 
-Nothing has been published to PyPI yet. Install from GitHub:
-`pip install "recura[api,mcp] @ git+https://github.com/Ojasvi-Poonia/Recura"`.
+## 0.2.0
+
+The first release on PyPI: `pip install "recura[api,mcp]"`, or `uvx --from "recura[mcp]"
+recura mcp` for the MCP server. Published by `.github/workflows/release.yml` with PyPI
+trusted publishing when the `v0.2.0` GitHub release is published.
 
 ### Added
 

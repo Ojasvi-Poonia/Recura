@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "recura"
-version = "0.2.0.dev0"
+version = "0.2.0"
 readme = "README.md"
 description = "Open-source decision and compliance layer for failed payments. Never sends a message or moves money."
 requires-python = ">=3.11"
