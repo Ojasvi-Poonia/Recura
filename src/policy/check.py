@@ -216,6 +216,17 @@ class ReservePayBlock(_Request):
     revoked: bool = False
 
 
+def require_reserve_pay_debit(action: ActionType, source_type: str, method: str | None,
+                              amount_paise: int) -> None:
+    """Only a UPI mandate debit can draw on a Reserve Pay block."""
+    if not (action in (ActionType.RETRY_NOW, ActionType.RETRY_SCHEDULED)
+            and source_type == "mandate" and (method or "").lower() == "upi"
+            and amount_paise > 0):
+        raise ValueError("reserve_pay needs a UPI mandate debit: action RETRY_NOW or "
+                         "RETRY_SCHEDULED, source_type mandate, method upi, and an "
+                         "amount above zero")
+
+
 class ProposedAction(_Request):
     event_id: str = Field(min_length=1, max_length=MAX_ID_LENGTH)
     customer_id: str = Field(min_length=1, max_length=MAX_ID_LENGTH)
@@ -249,13 +260,9 @@ class ProposedAction(_Request):
     def _only_a_nudge_asks_for_consent(self) -> ProposedAction:
         if self.purpose == "consent_request" and self.action is not ActionType.NUDGE:
             raise ValueError("purpose consent_request needs action NUDGE")
-        if self.reserve_pay is not None and not (
-                self.action in (ActionType.RETRY_NOW, ActionType.RETRY_SCHEDULED)
-                and self.source_type == "mandate" and (self.method or "").lower() == "upi"
-                and self.amount_paise > 0):
-            raise ValueError("reserve_pay needs a UPI mandate debit: action RETRY_NOW or "
-                             "RETRY_SCHEDULED, source_type mandate, method upi, and an "
-                             "amount above zero")
+        if self.reserve_pay is not None:
+            require_reserve_pay_debit(self.action, self.source_type, self.method,
+                                      self.amount_paise)
         return self
 
 

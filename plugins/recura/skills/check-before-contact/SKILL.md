@@ -20,6 +20,9 @@ own go-ahead, and only an `allowed` answer leaves the contract out of the way.
      to (the `decode-payment-failure` skill), not the gateway's raw code. The contract's
      retry rules are written against the mapped reason.
    - for a mandate debit, the real `method`, `mandate_id` and `sequence`
+   - for a UPI Reserve Pay debit, the block it draws on, as last read from the payer's
+     PSP: `reserve_remaining_paise`, `reserve_expires_at`, and `reserve_revoked` if it
+     was revoked. Never guess them. A block can only add a refusal, never an allowance.
    - for a message, `channel` (`sms`, `whatsapp`, `email`, `voice`) and `template_id`
    - for a later retry or message, `scheduled_at` with a timezone
    - `purpose`: `recovery` (default), or `consent_request` for a `NUDGE` that asks for
