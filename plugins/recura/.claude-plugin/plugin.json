@@ -1,0 +1,13 @@
+{
+  "name": "recura",
+  "version": "0.2.0.dev0",
+  "description": "Recura's advisory MCP server with two skills: decode a payment failure, and check a retry or contact before taking it. Never sends a message or moves money. v0.x interfaces are unstable until 1.0.",
+  "author": {
+    "name": "Ojasvi Poonia",
+    "url": "https://github.com/Ojasvi-Poonia"
+  },
+  "homepage": "https://github.com/Ojasvi-Poonia/Recura",
+  "repository": "https://github.com/Ojasvi-Poonia/Recura",
+  "license": "Apache-2.0",
+  "keywords": ["payments", "failed-payments", "compliance", "mcp", "upi", "razorpay"]
+}
