@@ -17,6 +17,8 @@
 # Read by the test run inside the benchmark image.
 !RESULTS.md
 !server.json
+# The generated power table: tests/test_power.py checks it is current.
+!docs/POWER.md
 !Makefile
 !policy.yaml
 !src/

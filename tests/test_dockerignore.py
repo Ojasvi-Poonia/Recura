@@ -29,7 +29,7 @@ DOCKERIGNORE = ROOT / ".dockerignore"
 ALLOWED_TOP_LEVEL = {
     "pyproject.toml", "setup.py", "README.md", "RESULTS.md", "server.json", "Makefile",
     "policy.yaml",
-    "src", "eval", "tests", "config", "data", "fixtures",
+    "src", "eval", "tests", "config", "data", "fixtures", "docs",
     "LICENSE", "NOTICE", ".dockerignore",
 }
 
@@ -64,7 +64,7 @@ HOSTILE = [
 # ships an image whose `make eval` silently degrades.
 REQUIRED = [
     "pyproject.toml", "setup.py", "README.md", "RESULTS.md", "server.json", "Makefile",
-    "policy.yaml", "src/models.py", "src/clock.py", "eval/generate_cohort.py", "eval/run_batch.py",
+    "policy.yaml", "docs/POWER.md", "src/models.py", "src/clock.py", "eval/generate_cohort.py", "eval/run_batch.py",
     "eval/CALIBRATION.md", "config/costs.yaml", "config/benchmark_priors.json",
     "data/razorpay_error_reasons.csv", "data/samples/stripe_charges.json",
     "data/calibration/contact_fatigue_uci.json", "tests/test_dockerignore.py",
