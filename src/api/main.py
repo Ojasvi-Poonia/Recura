@@ -44,10 +44,13 @@ from . import gate
 from .gate import (  # noqa: F401 (re-exported for callers and tests)
     API_KEY_ENV,
     SHADOW_DB_ENV,
+    CheckLogDep,
+    ReleaseRequest,
     _check_log_for,
     _engine_for,
     check_log,
     require_api_key,
+    require_check_log,
 )
 
 WEBHOOK_SECRET_ENV = "RAZORPAY_WEBHOOK_SECRET"

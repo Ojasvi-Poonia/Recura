@@ -249,9 +249,10 @@ def test_no_surface_an_operator_or_agent_can_reach_sends_or_moves_money():
 
 
 # src.act.costs is a price table the contract reads; every other src.act module acts.
-DECISION_STACK = ("src.agent", "src.decide", "src.shadow", "src.act.provider",
-                  "src.act.messaging", "src.act.voice", "anthropic", "google.genai",
-                  "google.generativeai")
+_DECIDE_OR_ACT = ("agent", "decide", "shadow", "act.provider", "act.messaging", "act.voice")
+# Both names the package goes by: `src` from a checkout, `recura` from the wheel.
+DECISION_STACK = (*(f"{pkg}.{m}" for pkg in ("src", "recura") for m in _DECIDE_OR_ACT),
+                  "anthropic", "google.genai", "google.generativeai")
 
 
 def test_the_contract_check_service_never_reaches_the_decision_stack():

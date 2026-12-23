@@ -17,6 +17,7 @@ from __future__ import annotations
 import hmac
 import os
 import threading
+from contextlib import asynccontextmanager
 from functools import lru_cache
 from typing import Annotated
 
@@ -192,7 +193,15 @@ def record_pre_debit_notice(record: PreDebitNoticeRecord, log: CheckLogDep) -> R
     return _write_record(log.records.pre_debit_notice, record)
 
 
-gate_app = FastAPI(title="Recura contract check", version="0.1.0",
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    # Open the record and install its append-only triggers before the first request, so a
+    # bad database URL or a missing privilege stops start-up instead of failing a check.
+    check_log()
+    yield
+
+
+gate_app = FastAPI(title="Recura contract check", version="0.1.0", lifespan=_lifespan,
                    description="Checks a proposed retry or contact against the contract. "
                                "Never sends a message or moves money. v0.x interfaces are "
                                "unstable until 1.0.")

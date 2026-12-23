@@ -31,7 +31,8 @@ def auth(key=API_KEY):
 def test_importing_the_gate_loads_no_model_or_agent_module():
     code = ("import sys, json, src.api.gate\n"
             "print(json.dumps(sorted(m for m in sys.modules if m.startswith(("
-            "'src.agent', 'src.decide', 'src.shadow', 'anthropic', 'google.genai')))))")
+            "'src.agent', 'src.decide', 'src.shadow', 'recura.agent', 'recura.decide', "
+            "'recura.shadow', 'anthropic', 'google.genai')))))")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
                          check=True).stdout
     assert json.loads(out) == []
@@ -78,3 +79,18 @@ def test_recura_serve_picks_the_app(monkeypatch, flags, target):
     monkeypatch.setattr(uvicorn, "run", lambda app, **kw: seen.update(app=app, **kw))
     assert main(["serve", *flags]) == 0
     assert seen["app"] == target
+
+
+def test_a_bad_database_url_stops_the_gate_at_start_up(tmp_path, monkeypatch):
+    monkeypatch.setenv(gate.SHADOW_DB_ENV, f"sqlite:///{tmp_path / 'missing' / 'gate.db'}")
+    monkeypatch.setenv(gate.API_KEY_ENV, API_KEY)
+    gate._check_log_for.cache_clear()
+    with pytest.raises(Exception, match="unable to open database"), TestClient(gate.gate_app):
+        pass
+    gate._check_log_for.cache_clear()
+
+
+def test_the_gate_starts_without_a_database_and_says_so(monkeypatch):
+    monkeypatch.delenv(gate.SHADOW_DB_ENV, raising=False)
+    with TestClient(gate.gate_app) as client:
+        assert client.get("/health").json()["records_kept"] is False
