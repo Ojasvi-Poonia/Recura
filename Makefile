@@ -94,5 +94,5 @@ sweep: seed  ## Tier 3: sensitivity sweep across generator parameterisations
 replay: seed  ## policy-diff harness: replay the cohort under altered contracts
 	$(VENV)/python -m eval.replay
 
-power-table:  ## customers a real holdout needs: make power-table [M=failures-per-customer] [ICC=0.05]
-	$(VENV)/python -m eval.power$(if $(M), --events-per-customer $(M))$(if $(ICC), --icc $(ICC))
+power-table:  ## customers a real holdout needs: make power-table [M=4 CV=0.49 ICC=0.05 OUT=pilot.md]
+	$(VENV)/python -m eval.power$(if $(M), --failures-per-customer $(M))$(if $(CV), --cv $(CV))$(if $(ICC), --icc $(ICC))$(if $(OUT), --out $(OUT))

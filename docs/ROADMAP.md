@@ -36,7 +36,7 @@ neutrality is the reason it exists.
 | Tamper-evident receipts | `recura receipts sign`, `recura verify` | Contract-check and shadow-ledger rows covered by per-customer (or episode/event) hash chains and Ed25519-signed roots |
 | Append-only ledger | `src/ledger/` | Database triggers on SQLite, PostgreSQL 16 and MySQL 8; a failed install stops start-up. CI refuses UPDATE/DELETE on operator-record tables on PostgreSQL and MySQL; no missing-privilege test yet |
 | Benchmark with holdout, A/A, placebo, ablations, sweep, replay | `make eval` and friends | Byte-identical across runs |
-| Power table for real holdouts | `make power-table`, [`docs/POWER.md`](POWER.md) | Customers and failed payments needed per baseline, lift and holdout share; failures per customer from the synthetic cohort, ICC assumed at 0.05 until a pilot measures it |
+| Power table for real holdouts | `make power-table`, [`docs/POWER.md`](POWER.md) | Customers per arm and failed payments needed per baseline, lift and holdout share; failures per customer and their spread from the synthetic cohort, ICC assumed at 0.05 until a pilot measures it |
 | Bring-your-own-data import and audit report | `make import`, `make audit` | Eight gateway profiles; export mapping is partial for Braintree and Juspay (see `GATEWAYS.md`) |
 | Shadow mode with a measured unaided baseline | `make serve SHADOW=1` | Single tenant, SQLite |
 | Shadow episodes that run their course in real time | `ShadowRecorder.tick()`, `make shadow-tick` | Follow-ups scheduled on the loop's spacing, replayable on a virtual clock |
