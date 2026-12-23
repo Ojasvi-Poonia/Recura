@@ -12,6 +12,9 @@ Nothing has been published to PyPI yet. Install from GitHub:
 
 ### Added
 
+- A Claude Code plugin: `/plugin install recura --marketplace Ojasvi-Poonia/Recura` adds
+  the MCP server and two skills, decoding a payment failure and checking before a contact.
+  (#22)
 - The contract check ships as a non-root service image (`Dockerfile`, `compose.yaml` with
   PostgreSQL 16, `docs/openapi-gate.json`). CI builds and probes it. The benchmark image
   is now `Dockerfile.bench`. (#21)
@@ -55,6 +58,10 @@ Nothing has been published to PyPI yet. Install from GitHub:
 
 ### Fixed
 
+- A check the gate could not answer (`cannot_check`) was recorded as allowed and took a
+  contact hold, so asking again came back blocked. It is now recorded as refused by
+  `check.cannot_check`, with no hold and no send time. Receipt verification no longer
+  counts PostgreSQL and MySQL lock rows as unreceipted. (#23)
 - `recura verify` requires `--public-key`, so a receipt can't be verified against a key
   the record supplies itself. (#14)
 - A contact audit only counts a gate check made at or before the send. (#15)
