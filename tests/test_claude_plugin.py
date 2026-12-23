@@ -104,3 +104,14 @@ def test_the_decode_skill_lists_exactly_the_gateways_there_are():
     listed = set(re.findall(r"`([a-z]+)`", text.split("1. Find the gateway")[1].split("2.")[0]))
     assert profiles <= listed, profiles - listed
     assert "`failure_reason`" in text   # hands the mapped reason to the check
+
+
+def test_the_check_skill_names_only_real_check_action_parameters():
+    import inspect
+
+    from src.mcp_server import check_action
+    text = (PLUGIN / "skills" / "check-before-contact" / "SKILL.md").read_text()
+    params = set(inspect.signature(check_action).parameters)
+    named = set(re.findall(r"`(reserve_\w+|mandate_id|template_id|scheduled_at|failure_reason)`",
+                           text))
+    assert named and named <= params, named - params
