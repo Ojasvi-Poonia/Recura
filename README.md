@@ -697,7 +697,7 @@ eval/
   validate.py         A/A and placebo negative controls
   ablate.py  sweep.py  replay.py  calibration.py  metrics.py
 config/               costs, markets, DLT templates, PSP profiles, preview priors
-fixtures/             872 cached LLM responses - why eval needs no API key
+fixtures/             871 cached LLM responses - why eval needs no API key
 demo/                 webhook and shadow-mode scripts, Hinglish voice samples
 ```
 

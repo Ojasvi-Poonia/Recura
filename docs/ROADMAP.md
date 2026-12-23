@@ -48,7 +48,7 @@ neutrality is the reason it exists.
 | Contact record, judged against the contract | `POST /policy/contacts`, `make contact-export` | Single tenant; an allowed check holds the slot in one server process; `POST /policy/holds/{check_id}/release` gives it back early |
 | Sender contact-log audit | `make contact-audit`, `recura contact-audit` | Offline HTML and breach CSV; local HMAC pseudonyms; evaluates the live contract. Database comparison requires gate customer ids stored as the same pseudonyms |
 | Counts in the docs checked against the files | `make counts`, `eval/doc_counts.py` | Rule, code-row and fixture counts; a test fails on any stale figure, and the test count is no longer quoted |
-| Simulated sends labelled, salt from configuration | `make eval`, `RECURA_ASSIGNMENT_SALT` | The eval prints "Messages sent (simulated)"; `make serve` warns when the salt is the public default |
+| Simulated sends labelled, salt from configuration | `make eval`, `RECURA_ASSIGNMENT_SALT` | The eval prints "Messages sent (simulated)"; `make serve SHADOW=1` warns when the salt is the public default |
 | Razorpay test-mode integration | `make tier1` | Verified against the live test API |
 | Gateways: Razorpay, Stripe, Cashfree, PhonePe, Juspay, Adyen, Braintree, Checkout.com | `/webhooks/{gateway}`, `config/psp/` | Every transcribed code translated, by test; Razorpay, Stripe and Cashfree post directly; only INR decided on |
 
@@ -59,7 +59,7 @@ the code.
 
 - **No real-world result.** Every lift figure in the README comes from a simulator.
 - **Not on PyPI.** `pip install` works from GitHub and gives the `recura` command; there is
-  no PyPI release or service image yet.
+  no PyPI release yet. The service image is built from source (`Dockerfile`).
 - **The check still trusts the caller for four facts.** Payment, dispute, late
   authorisation and broken promise to pay have no record yet. Everything else is the
   stricter of the operator's records and the caller's report (`docs/DATA_HANDLING.md`).

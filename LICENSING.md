@@ -6,9 +6,10 @@ allow it.
 
 ## Contributions
 
-Every contribution is made under Apache-2.0, as section 5 of the licence says, and is
-signed off under the [Developer Certificate of Origin](https://developercertificate.org/)
-(see [CONTRIBUTING.md](CONTRIBUTING.md)). Contributors keep the copyright in what they
+Every contribution is made under Apache-2.0, as section 5 of the licence says. From
+v0.2.0 on, contributions are signed off under the
+[Developer Certificate of Origin](https://developercertificate.org/) (see
+[CONTRIBUTING.md](CONTRIBUTING.md)). Contributors keep the copyright in what they
 write. Nobody is asked to assign it.
 
 ## What else is in the repository

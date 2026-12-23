@@ -36,24 +36,25 @@ Nothing has been published to PyPI yet. Install from GitHub:
 - Shadow episodes run their course in real time, and can be read back decision by
   decision. (#6, #7)
 - Checkout.com payment objects import. (#4)
-- PhonePe's full error table. (#3)
+- PhonePe's error table, without its refund-stage rows. (#3)
 - One webhook receiver for every gateway, with eight gateways' codes. (#2)
 - The recovery audit, PSP profiles, shadow mode, and the contract check with its contact
   record and holds. (#1)
 
 ### Changed
 
-- Every count the docs quote is checked against the files behind it (`make counts`), and
-  the README no longer quotes the test count.
+- The rule, code and fixture counts the docs quote are checked against the files behind
+  them (`make counts`), and the README no longer quotes the test count.
 - Simulated sends are labelled as simulated, and the assignment salt is read from
   configuration. (#12)
 - The Docker build context is an allowlist. (#13)
+- Buildathon framing removed from the docs. (#5)
 - Recura is described as a decision and compliance layer, and the roadmap is re-planned.
-  (#5, #10, #11)
+  (#10, #11)
 - Licensed under Apache-2.0. (#2)
 
 ### Fixed
 
 - `recura verify` requires `--public-key`, so a receipt can't be verified against a key
   the record supplies itself. (#14)
-- A contact audit only counts a gate check made before the send. (#15)
+- A contact audit only counts a gate check made at or before the send. (#15)

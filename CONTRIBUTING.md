@@ -7,7 +7,7 @@ promise. Please read [CLAUDE.md](CLAUDE.md) for the design rules before a large 
 ## Setting up
 
 ```bash
-make install     # Python 3.11+; creates .venv with every extra
+make install     # Python 3.11+; creates .venv with the api, llm, mcp, receipts and dev extras
 make seed        # the frozen synthetic cohort; the tests need it
 make test
 make eval        # the headline table; it must not change unless you meant it to
@@ -21,12 +21,12 @@ No API key is needed. The language-model path replays from `fixtures/`.
   says why the output moved. CI runs it twice and diffs the runs.
 - **The frozen generator stays frozen.** `eval/generate_cohort.py` changes only through its
   post-freeze change log.
-- **Nothing sends, retries or captures.** `tests/test_invariants.py` walks the imports. A
-  surface that only checks (the gate, the MCP server) never imports the decision engine
-  or a model provider.
-- **Every count the docs quote is current.** Run `make counts` after changing a code list
-  or the contract. Don't quote counts that change with every commit, such as the number
-  of tests.
+- **Nothing sends, retries or captures.** `tests/test_invariants.py` walks the imports, and
+  the gate-only service (`recura serve --gate-only`) never imports the decision engine or
+  a model provider.
+- **The counts the docs quote stay current.** Run `make counts` after changing a code list
+  or the contract; it checks rule, code and fixture counts. Don't quote the total number
+  of tests, which changes with every commit.
 - **Lint what you touch.** `ruff check` on the files you change. Don't reformat
   neighbouring code.
 - **A line in [CHANGELOG.md](CHANGELOG.md)** under Unreleased for anything a user would
@@ -43,7 +43,9 @@ with `-s`:
 git commit -s -m "feat: ..."
 ```
 
-This adds `Signed-off-by: Your Name <you@example.com>`. Unsigned commits can't be merged.
+This adds `Signed-off-by: Your Name <you@example.com>`. Sign-off is required for
+contributions from v0.2.0 on. No CI check enforces it yet, so reviewers check it by hand;
+earlier commits were made by the maintainer without it.
 
 ## Transcribing codes and rules
 
@@ -61,10 +63,13 @@ strict.
 3. Cite the URL and the date you read it in the profile's header
    (`config/psp/<gateway>.yaml`) and in [docs/GATEWAYS.md](docs/GATEWAYS.md).
 4. Translate each code to a reason that `src/taxonomy/mapping.py` already maps. A profile
-   adds no categories. Mark judgement calls with a comment beside them, and leave out a
-   code you're unsure of: it passes through as unknown, which is the honest outcome.
-5. `make test`. `tests/test_psp.py` fails until every transcribed code is translated.
-   Then `make counts`.
+   adds no categories. Every published code needs a translation; mark each judgement
+   call with a comment beside it. A code that isn't in the gateway's published table
+   doesn't belong in the profile: at run time it passes through as unknown, which is the
+   honest outcome.
+5. Declare the transcribed file as `published_codes` in the profile. `tests/test_psp.py`
+   checks every profile that does, and fails until each published code is translated.
+   Then `make test` and `make counts`.
 
 See [docs/PSP_PROFILES.md](docs/PSP_PROFILES.md) for the profile format.
 
