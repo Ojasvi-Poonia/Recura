@@ -16,3 +16,13 @@ mcp-publisher publish
 
 Before publishing, run `mcp-publisher validate` against the registry schema. The
 registry listing cannot be published until the matching package version is on PyPI.
+
+## The Claude Code plugin
+
+`plugins/recura/.mcp.json` starts the server with
+`uvx --from "recura[mcp] @ git+https://github.com/Ojasvi-Poonia/Recura@<commit>" recura mcp`,
+pinned to a full commit so an unchanged plugin always runs the same server. To ship a
+server change to plugin users, move the pin to a commit on main that contains it. Once a
+version is on PyPI, change the argument to `recura[mcp]==<version>`. `plugins/recura/.claude-plugin/plugin.json` carries the package
+version; `tests/test_claude_plugin.py` fails when the two differ, and Claude Code offers
+users the update when the version changes.
