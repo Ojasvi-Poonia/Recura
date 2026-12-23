@@ -80,17 +80,12 @@ def cmd_classify(args: argparse.Namespace) -> int:
 def cmd_check(args: argparse.Namespace) -> int:
     from pydantic import ValidationError
 
-    from .policy.unknowns import GateProposal, gate_check
+    from .policy.unknowns import GateProposal, gate_check, reserve_pay_block
 
     now = _now(args.at)
-    if (args.reserve_remaining is None) != (args.reserve_expires is None):
-        print("a Reserve Pay block needs both --reserve-remaining and --reserve-expires",
-              file=sys.stderr)
-        return 2
-    block = (None if args.reserve_remaining is None else
-             {"remaining_paise": args.reserve_remaining,
-              "expires_at": _now(args.reserve_expires), "revoked": args.reserve_revoked})
     try:
+        block = reserve_pay_block(args.reserve_remaining, args.reserve_expires,
+                                   args.reserve_revoked)
         proposal = GateProposal(
             event_id=args.event, customer_id=args.customer, action=args.action.upper(),
             amount_paise=args.amount,
@@ -101,7 +96,7 @@ def cmd_check(args: argparse.Namespace) -> int:
             scheduled_at=_now(args.scheduled) if args.scheduled else None,
             purpose="consent_request" if args.consent_request else "recovery",
             reserve_pay=block)
-    except ValidationError as exc:
+    except (ValidationError, ValueError) as exc:
         print(exc, file=sys.stderr)
         return 2
     log = None

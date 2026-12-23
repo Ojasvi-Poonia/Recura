@@ -170,3 +170,12 @@ def test_a_block_time_with_no_zone_is_read_in_the_market_zone():
                       amount_paise=10_000)
     assert RULE in blocked(verdict_for(naive, AT.replace(hour=15, minute=30)))
     assert verdict_for(naive, AT).allowed
+
+
+def test_a_debit_moved_out_of_a_peak_window_is_judged_where_it_will_run():
+    """18:00 is in the 17:00-21:30 AutoPay window, so the debit runs at 21:30, after a
+    block that expires at 20:00."""
+    expires = AT.replace(hour=20)
+    evening = debit(ActionType.RETRY_SCHEDULED, scheduled_at=AT.replace(hour=18).isoformat())
+    verdict = evaluate(evening, state(reserve_pay=block(expires=expires)), AT)
+    assert RULE in blocked(verdict)

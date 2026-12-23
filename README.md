@@ -66,9 +66,10 @@ recura audit charges.json --psp stripe
 `recura check` takes the proposed action only, never facts about the customer. With
 `--db` it reads the operator's records (consent, opt-out, debit attempts, pre-debit
 notices); every rule whose facts nobody recorded answers **cannot check** (exit 3),
-which is never an allowance. For a UPI Reserve Pay debit, `--reserve-remaining` and
-`--reserve-expires` (and `--reserve-revoked`) name the block it draws on; a debit that
-does not fit the block is blocked, and naming one never makes an answer looser.
+which is never an allowance. For a UPI Reserve Pay debit, `--reserve-remaining` (paise)
+and `--reserve-expires` (ISO time), given together, plus `--reserve-revoked`, name the
+block it draws on. A debit that does not fit the block is blocked; naming one never makes
+an answer looser, and a scheduled debit should be checked again before it runs.
 v0.x interfaces are unstable until 1.0.
 
 **Let an AI agent ask first.** Gateways now ship recovery agents, and any agent with

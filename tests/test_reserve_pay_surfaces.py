@@ -85,7 +85,7 @@ def test_the_mcp_tool_never_allows_on_the_blocks_word(mcp):
 
 def test_the_mcp_tool_names_a_half_given_block_as_an_error(mcp):
     result = _mcp_debit(mcp, 100, reserve_remaining_paise=50000)
-    assert "error" in result and "reserve" in result["error"]
+    assert "error" in result and "Reserve Pay" in result["error"]
 
 
 def test_the_gate_proposal_rejects_a_block_on_a_contact():
@@ -93,3 +93,31 @@ def test_the_gate_proposal_rejects_a_block_on_a_contact():
         GateProposal(event_id="e", customer_id="c", action="NUDGE", amount_paise=1,
                      episode_started_at=AT, channel="sms",
                      reserve_pay={"remaining_paise": 1, "expires_at": EXPIRES})
+
+
+@pytest.mark.parametrize("extra", [
+    ["--reserve-revoked"],                                      # revoked, with no block
+    ["--reserve-remaining", "50000", "--reserve-expires", ""],  # blank expiry
+    ["--reserve-remaining", "50000", "--reserve-expires", "next tuesday"],
+    ["--reserve-remaining", "-1", "--reserve-expires", EXPIRES],
+])
+def test_the_cli_answers_a_bad_block_with_exit_2(capsys, extra):
+    assert main(["check", "--action", "RETRY_NOW", "--source", "mandate", "--method", "upi",
+                 "--amount", "100", *extra]) == 2
+
+
+@pytest.mark.parametrize("block", [
+    {"reserve_revoked": True},
+    {"reserve_remaining_paise": 50000, "reserve_expires_at": ""},
+    {"reserve_remaining_paise": 50000, "reserve_expires_at": "next tuesday"},
+    {"reserve_remaining_paise": -1, "reserve_expires_at": EXPIRES},
+])
+def test_the_mcp_tool_answers_a_bad_block_with_an_error(mcp, block):
+    assert "error" in _mcp_debit(mcp, 100, **block)
+
+
+def test_the_mcp_tool_refuses_a_block_on_a_card_debit_with_an_error(mcp):
+    result = mcp.check_action("e1", "c1", "RETRY_NOW", 100,
+                              (AT - timedelta(days=1)).isoformat(), method="card",
+                              reserve_remaining_paise=50000, reserve_expires_at=EXPIRES)
+    assert "reserve_pay" in result["error"]

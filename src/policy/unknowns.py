@@ -198,6 +198,18 @@ class GateProposal(BaseModel):
         return self
 
 
+def reserve_pay_block(remaining: int | None, expires: str | None,
+                       revoked: bool) -> dict | None:
+    """The Reserve Pay block a proposal names: all of it, or none of it."""
+    if remaining is None and expires is None and not revoked:
+        return None
+    if remaining is None or expires is None or not expires.strip():
+        raise ValueError("a Reserve Pay block needs both the remaining amount (paise) and "
+                         "the expiry (ISO time)")
+    return {"remaining_paise": remaining, "expires_at": datetime.fromisoformat(expires),
+            "revoked": revoked}
+
+
 def gate_check(proposal: GateProposal, now: datetime, log=None,
                policy: dict | None = None) -> GateAnswer:
     """Put a facts-free proposal to the contract. With `log` (a PolicyCheckLog) the

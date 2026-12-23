@@ -21,8 +21,10 @@ own go-ahead, and only an `allowed` answer leaves the contract out of the way.
      retry rules are written against the mapped reason.
    - for a mandate debit, the real `method`, `mandate_id` and `sequence`
    - for a UPI Reserve Pay debit, the block it draws on, as last read from the payer's
-     PSP: `reserve_remaining_paise`, `reserve_expires_at`, and `reserve_revoked` if it
-     was revoked. Never guess them. A block can only add a refusal, never an allowance.
+     PSP: `reserve_remaining_paise` (integer paise) and `reserve_expires_at` (ISO time
+     with a timezone), always together, plus `reserve_revoked` if it was revoked. Never
+     guess them. A block can only add a refusal, never an allowance, and a scheduled
+     debit must be checked again before it runs.
    - for a message, `channel` (`sms`, `whatsapp`, `email`, `voice`) and `template_id`
    - for a later retry or message, `scheduled_at` with a timezone
    - `purpose`: `recovery` (default), or `consent_request` for a `NUDGE` that asks for

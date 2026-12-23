@@ -37,7 +37,7 @@ from typing import Any, Literal
 from . import __version__
 from .clock import SystemClock
 from .models import ActionType, Channel, ErrorObject, RiskEvent, SourceType
-from .policy.unknowns import GateProposal, gate_check
+from .policy.unknowns import GateProposal, gate_check, reserve_pay_block
 
 INSTRUCTIONS = (
     "Recura is a neutral compliance gate for failed-payment recovery. Call check_action "
@@ -101,19 +101,21 @@ def check_action(event_id: str, customer_id: str, action: ActionType, amount_pai
     For a UPI Reserve Pay debit, give the block it draws on (`reserve_remaining_paise`
     and `reserve_expires_at`, and `reserve_revoked`). The block can only add a refusal.
     """
-    if (reserve_remaining_paise is None) != (reserve_expires_at is None):
-        return {"error": "a Reserve Pay block needs both reserve_remaining_paise and "
-                         "reserve_expires_at"}
-    block = (None if reserve_remaining_paise is None else
-             {"remaining_paise": reserve_remaining_paise,
-              "expires_at": _now(reserve_expires_at), "revoked": reserve_revoked})
-    proposal = GateProposal(
-        event_id=event_id, customer_id=customer_id, action=action,
-        amount_paise=amount_paise, episode_started_at=_now(episode_started_at),
-        source_type=source_type, failure_reason=failure_reason, method=method,
-        mandate_id=mandate_id, sequence=sequence, channel=channel, template_id=template_id,
-        scheduled_at=_now(scheduled_at) if scheduled_at else None, purpose=purpose,
-        reserve_pay=block)
+    from pydantic import ValidationError
+
+    try:
+        block = reserve_pay_block(reserve_remaining_paise, reserve_expires_at,
+                                   reserve_revoked)
+        proposal = GateProposal(
+            event_id=event_id, customer_id=customer_id, action=action,
+            amount_paise=amount_paise, episode_started_at=_now(episode_started_at),
+            source_type=source_type, failure_reason=failure_reason, method=method,
+            mandate_id=mandate_id, sequence=sequence, channel=channel,
+            template_id=template_id,
+            scheduled_at=_now(scheduled_at) if scheduled_at else None, purpose=purpose,
+            reserve_pay=block)
+    except (ValidationError, ValueError) as exc:
+        return {"error": str(exc)}
     return gate_check(proposal, _now(None), _log).model_dump(mode="json")
 
 
