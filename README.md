@@ -272,6 +272,8 @@ compared against **its own** randomised holdout:
 receivables, and the intervals widen exactly as the samples shrink — mandate has 291 control
 events, receivables 193. That is the whole explanation for why the two smallest surfaces
 have the widest bands, and it is a power story rather than a capability one.
+How many customers a real holdout needs is in [docs/POWER.md](docs/POWER.md)
+(`make power-table`).
 
 Reporting them separately was not decoration. In an earlier revision checkout abandonment
 came out at +2.94pp with an interval spanning zero while the pooled number looked healthy,
