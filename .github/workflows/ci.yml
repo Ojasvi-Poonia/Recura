@@ -122,6 +122,21 @@ jobs:
                                  capture_output=True, text=True).stdout
           assert "rules in policy.yaml" in rules, rules
 
+  # The marketplace and plugin must load in Claude Code; --strict fails on warnings too.
+  plugin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      # Pinned to the version the plugin was validated with; bump it on purpose.
+      - run: npm install -g @anthropic-ai/claude-code@2.1.332
+      - name: Validate the marketplace and the plugin
+        run: |
+          claude plugin validate . --strict
+          claude plugin validate plugins/recura --strict
+
   # Build both images and prove the gate image serves, unprivileged and failing closed.
   images:
     runs-on: ubuntu-latest

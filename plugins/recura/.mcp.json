@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "recura": {
+      "command": "uvx",
+      "args": [
+        "--from",
+        "recura[mcp] @ git+https://github.com/Ojasvi-Poonia/Recura@8dac735e190b419ebd03a16e91861549c9a7ebe7",
+        "recura",
+        "mcp"
+      ]
+    }
+  }
+}
