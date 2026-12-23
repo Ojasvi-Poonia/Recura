@@ -1,0 +1,65 @@
+name: release
+
+# Publishes to PyPI by trusted publishing: no token is stored anywhere. PyPI's publisher
+# for `recura` names this repository, this file (release.yml) and the `pypi` environment,
+# so renaming any of them stops publishing. It runs only when a GitHub release is
+# published, and only from a tag that matches the package version (v0.2.0 for 0.2.0).
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: The tag must match the package version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        shell: python
+        run: |
+          import os, re, tomllib
+          version = tomllib.load(open("pyproject.toml", "rb"))["project"]["version"]
+          init = open("src/__init__.py").read()
+          assert f'__version__ = "{version}"' in init, "src/__init__.py disagrees"
+          assert os.environ["TAG"] == f"v{version}", (os.environ["TAG"], version)
+          assert re.fullmatch(r"\d+\.\d+\.\d+", version), f"{version} is not a release"
+      - name: Build and check the sdist and wheel
+        run: |
+          python -m pip install build twine
+          python -m build --outdir dist .
+          python -m twine check --strict dist/*
+      - name: The wheel installs and answers
+        run: |
+          python -m venv fresh
+          fresh/bin/pip install -q dist/*.whl
+          cd ~ && "$GITHUB_WORKSPACE/fresh/bin/recura" classify --gateway razorpay \
+            --code insufficient_funds --json | grep -q '"FUNDS"'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/recura/
+    permissions:
+      id-token: write   # trusted publishing; nothing else in this workflow gets it
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
