@@ -443,7 +443,7 @@ recura/
 ├── ARCHITECTURE.md         ← diagram, data flow, failure modes
 ├── policy.yaml
 ├── Makefile                ← seed | run | eval | ablate | sweep | replay
-├── Dockerfile
+├── Dockerfile              ← the gate service image (Dockerfile.bench reproduces the benchmark)
 ├── docs/adr/               ← 0001-no-agent-framework.md, 0002-ev-over-rules.md, ...
 ├── data/razorpay_error_reasons.csv
 ├── config/costs.yaml
