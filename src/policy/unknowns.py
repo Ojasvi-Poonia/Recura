@@ -191,16 +191,19 @@ def gate_check(proposal: GateProposal, now: datetime, log=None,
                policy: dict | None = None) -> GateAnswer:
     """Put a facts-free proposal to the contract. With `log` (a PolicyCheckLog) the
     question is recorded and the operator's records supply what they cover."""
-    from .check import ProposedAction, check  # check imports the engine this reads
+    from .check import CANNOT_CHECK_RULE, ProposedAction, check  # check imports the engine
 
     # The caller states no consent of its own. With records, consent is the record's:
     # the caller's side of the intersection is every channel, so it narrows nothing.
     asked = ProposedAction(**proposal.model_dump(),
                            customer={"consented_channels": list(Channel)} if log else {})
-    result = check(asked, now, log, policy)
     params = {"channel": proposal.channel.value if proposal.channel else None,
               "source_type": proposal.source_type, "purpose": proposal.purpose}
     known = recorded_facts(records_kept=log is not None, mandate_id=proposal.mandate_id,
                            sequence=proposal.sequence)
-    return answer(result.blocked_by, result.send_at,
-                  unchecked_rules(proposal.action, params, known, policy))
+    unchecked = unchecked_rules(proposal.action, params, known, policy)
+    # Known before the check runs, so the record says what the caller is told: an
+    # unanswerable question is refused, holds no slot and gets no send time.
+    result = check(asked, now, log, policy, tuple(u.rule_id for u in unchecked))
+    blocked = tuple(b for b in result.blocked_by if b.rule_id != CANNOT_CHECK_RULE)
+    return answer(blocked, result.send_at, unchecked)
