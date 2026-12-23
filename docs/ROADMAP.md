@@ -48,6 +48,8 @@ neutrality is the reason it exists.
 | Contract check for other systems | `POST /policy/check` | Counts contacts from its own record and the caller's, whichever is stricter; PostgreSQL 16 and MySQL 8 serialize each customer's checks across workers |
 | Contact record, judged against the contract | `POST /policy/contacts`, `make contact-export` | Single tenant; an allowed check holds the slot in one server process; `POST /policy/holds/{check_id}/release` gives it back early |
 | Sender contact-log audit | `make contact-audit`, `recura contact-audit` | Offline HTML and breach CSV; local HMAC pseudonyms; evaluates the live contract. Database comparison requires gate customer ids stored as the same pseudonyms |
+| Counts in the docs checked against the files | `make counts`, `eval/doc_counts.py` | Rule, code-row and fixture counts; a test fails on any stale figure, and the test count is no longer quoted |
+| Simulated sends labelled, salt from configuration | `make eval`, `RECURA_ASSIGNMENT_SALT` | The eval prints "Messages sent (simulated)"; `make serve SHADOW=1` warns when the salt is the public default |
 | UPI Reserve Pay debits checked against their block | `retry.upi_reserve_pay.debit_within_block`, `reserve_pay` on `POST /policy/check` | NPCI circular section 16, quoted; revoked, expired, exhausted and over-block debits refused. The block is the caller's word, so it only adds refusals: AutoPay limits still apply until a record says which mandates are Reserve Pay. A pass for a scheduled debit is provisional. Not on `recura check` or the MCP server yet; the circular states no amount or validity cap, so none is encoded |
 | Razorpay test-mode integration | `make tier1` | Verified against the live test API |
 | Gateways: Razorpay, Stripe, Cashfree, PhonePe, Juspay, Adyen, Braintree, Checkout.com | `/webhooks/{gateway}`, `config/psp/` | Every transcribed code translated, by test; Razorpay, Stripe and Cashfree post directly; only INR decided on |
@@ -59,7 +61,7 @@ the code.
 
 - **No real-world result.** Every lift figure in the README comes from a simulator.
 - **Not on PyPI.** `pip install` works from GitHub and gives the `recura` command; there is
-  no PyPI release or service image yet.
+  no PyPI release yet. The service image is built from source (`Dockerfile`).
 - **The check still trusts the caller for four facts.** Payment, dispute, late
   authorisation and broken promise to pay have no record yet. Everything else is the
   stricter of the operator's records and the caller's report (`docs/DATA_HANDLING.md`).
@@ -81,11 +83,8 @@ otherwise.
 
 ### Now: trust fixes and the contact audit
 
-| Item | Done when |
-|---|---|
-| **Generated counts** | Test, rule and code-row counts in the docs come from a script, or are removed |
-| **Simulated sends labelled as simulated** | `make eval` prints "Messages sent (simulated)", and README and RESULTS follow. The eval reference output moves by that label only, in its own commit with the reason stated |
-| **Assignment salt from configuration** | `make serve` reads the salt from the environment, records a salt version (never the value) with each arm, and warns at start-up when it is the public default |
+Done: the counts the docs quote are checked by `make counts`, simulated sends are labelled
+as simulated, and the assignment salt is read from configuration (see the built table).
 
 ### Next: current rules, installable, reachable from agents
 
@@ -98,7 +97,7 @@ in [`docs/plans/pilot-readiness.md`](plans/pilot-readiness.md).
 | **Pinned rule packs with provenance** | `make eval` reads a frozen copy of today's contract, so the benchmark cannot move when the live contract follows the law. Every live rule says whether it is regulatory, operational or merchant policy. Regulatory rules carry the source URL, clause, quote, issue and effective dates, the date checked, and whom the rule binds. The engine honours effective dates. CI fails on a missing field or a rule without a test |
 | **The India rules** | The NPCI peak-hour rule is marked as binding the initiating PSP: scheduled retries are deferred out of peak hours, and immediate ones are blocked during them. The 1 + 3 limit has a test that raises the pack's cap so it fires. TRAI's 90-day bar blocks a consent request (a check-only proposal kind, not an action the loop can choose, so the benchmark and its priors do not move) made within 90 days of an opt-out recorded with its date; a test makes it fire at day 89 and pass at day 90. The template rule covers email, citing para 100Y(8) for NBFCs. The contact window cites the 2026 RBI texts with their effective date, and the 2022 text once it has been re-read |
 | **Installable package and `recura` command** | `pip install recura` / `uvx recura` provides `classify`, `audit`, `check`, `contact-audit`, `rules status` and `serve`, each with `--json`. Data loads through `importlib.resources`; importing the package reads no `.env` and changes no environment variable; `tzdata` is a dependency. The frozen generator is untouched, and `make eval` stays a source-checkout command. Until operator records land, `recura check` takes no consent, opt-out, attempt, pre-debit or status arguments: it answers those rules "cannot check". CI installs the wheel on Linux, macOS and Windows and times install to first verdict at under two minutes |
-| **Release v0.2.0** | Published with trusted publishing. CONTRIBUTING (DCO sign-off and the code-transcription procedure), SECURITY, LICENSING (Apache-2.0, no relicensing), a CHANGELOG and good first issues are in place. The CLI help, the OpenAPI description and the MCP server state that v0.x interfaces are unstable until 1.0 |
+| **Release v0.2.0** | Published to PyPI with trusted publishing, and good first issues opened. Already in place: CHANGELOG, CONTRIBUTING (DCO sign-off and the code-transcription procedure), LICENSING (Apache-2.0, no relicensing) and SECURITY; the CLI help, the OpenAPI description and the MCP server state that v0.x interfaces are unstable until 1.0 |
 | **Operator records** | Consent, opt-out, debit-attempt and pre-debit-notice records are insert-only and written with the API key, and the gate counts its own allowed actions, spend and escalations per day. Every `CustomerState` field is listed with its source: a record, the gate's own count, or the caller. For a covered field the check uses the stricter of record and caller, and a customer with no consent row has no consent. A test proves no caller can loosen a verdict on a covered field |
 | **Advisory MCP server** | `recura mcp` exposes `classify_failure`, `check_action` and `preview_decision`. `check_action` takes a proposal only. `preview_decision` takes failure fields only (gateway, code, amount, method, bank, source type). Customer state comes from operator records or is unknown, never from the model. A rule whose facts have no record answers "cannot check", and a test proves a missing fact never yields "allowed". No tool returns the contract itself. The AST invariant covers it. Registry metadata is ready; the listing waits on a PyPI release |
 

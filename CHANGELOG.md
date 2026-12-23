@@ -1,0 +1,70 @@
+# Changelog
+
+Notable changes to Recura, newest first. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
+[semantic versioning](https://semver.org/), and v0.x interfaces are unstable until 1.0.
+Every pull request that changes behaviour adds a line under **Unreleased**.
+
+## Unreleased (0.2.0)
+
+Nothing has been published to PyPI yet. Install from GitHub:
+`pip install "recura[api,mcp] @ git+https://github.com/Ojasvi-Poonia/Recura"`.
+
+### Added
+
+- UPI Reserve Pay: a debit that names its block is refused when the block is revoked,
+  expired, exhausted or smaller than the debit (NPCI consolidated circular, section 16).
+  The block only tightens a verdict. (#25)
+- A Claude Code plugin: `/plugin install recura --marketplace Ojasvi-Poonia/Recura` adds
+  the MCP server and two skills, decoding a payment failure and checking before a contact.
+  (#22)
+- The contract check ships as a non-root service image (`Dockerfile`, `compose.yaml` with
+  PostgreSQL 16, `docs/openapi-gate.json`). CI builds and probes it. The benchmark image
+  is now `Dockerfile.bench`. (#21)
+- `make power-table` writes `docs/POWER.md`, which gives the customers per arm and the
+  failed payments a real holdout needs for a 2, 3 or 5 point lift. (#20)
+- `recura serve --gate-only` and `make serve-gate` serve the contract check, contacts,
+  holds and records without loading the decision engine, a language model or shadow mode.
+  (#19)
+- PostgreSQL 16 and MySQL 8 for the gate's record, with append-only triggers and a
+  per-customer lock that serialises checks across workers. (#18)
+- Tamper-evident receipts on the shadow-mode ledger. (#17)
+- MCP registry metadata (`server.json`). It isn't published, and the listing waits on a
+  PyPI release. (#16)
+- `recura contact-audit` / `make contact-audit` audits a sender's own contact log offline
+  against the live contract. (#15)
+- An advisory MCP server (`recura mcp`: `classify_failure`, `check_action`,
+  `preview_decision`). Operator records for consent, opt-out, debit attempts and
+  pre-debit notices. Tamper-evident receipts with Ed25519-signed roots and
+  `recura verify`. The installable `recura` command. (#14)
+- Cashfree posts its own webhooks, verified with its own signature. (#9)
+- A sender can release the slot an allowed check holds. (#8)
+- Shadow episodes run their course in real time, and can be read back decision by
+  decision. (#6, #7)
+- Checkout.com payment objects import. (#4)
+- PhonePe's error table, without its refund-stage rows. (#3)
+- One webhook receiver for every gateway, with eight gateways' codes. (#2)
+- The recovery audit, PSP profiles, shadow mode, and the contract check with its contact
+  record and holds. (#1)
+
+### Changed
+
+- The rule, code and fixture counts the docs quote are checked against the files behind
+  them (`make counts`), and the README no longer quotes the test count.
+- Simulated sends are labelled as simulated, and the assignment salt is read from
+  configuration. (#12)
+- The Docker build context is an allowlist. (#13)
+- Buildathon framing removed from the docs. (#5)
+- Recura is described as a decision and compliance layer, and the roadmap is re-planned.
+  (#10, #11)
+- Licensed under Apache-2.0. (#2)
+
+### Fixed
+
+- A check the gate could not answer (`cannot_check`) was recorded as allowed and took a
+  contact hold, so asking again came back blocked. It is now recorded as refused by
+  `check.cannot_check`, with no hold and no send time. Receipt verification no longer
+  counts PostgreSQL and MySQL lock rows as unreceipted. (#23)
+- `recura verify` requires `--public-key`, so a receipt can't be verified against a key
+  the record supplies itself. (#14)
+- A contact audit only counts a gate check made at or before the send. (#15)

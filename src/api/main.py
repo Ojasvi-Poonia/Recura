@@ -128,7 +128,9 @@ async def _lifespan(_app: FastAPI):
             await task
 
 
-app = FastAPI(title="Recura", version="0.1.0", lifespan=_lifespan)
+app = FastAPI(title="Recura", version="0.1.0", lifespan=_lifespan,
+              description="Webhook receiver, shadow mode and the contract check. Never sends a "
+                          "message or moves money. v0.x interfaces are unstable until 1.0.")
 _store = IdempotencyStore()
 
 
