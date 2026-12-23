@@ -1,12 +1,13 @@
 # Recura gate - the contract check as a service.
 #
 #   docker build -t recura-gate .
-#   docker run --rm -p 8000:8000 -e RECURA_API_KEY=change-me recura-gate
+#   docker run --rm -p 127.0.0.1:8000:8000 -e RECURA_API_KEY="$(openssl rand -hex 32)" recura-gate
 #   docker compose up            # the same, with PostgreSQL 16 keeping the record
 #
 # Serves POST /policy/check, contacts, holds and operator records (`recura serve
 # --gate-only`). It never loads the decision engine, a language model or shadow mode, and
-# never sends a message or moves money. Every route needs RECURA_API_KEY and fails closed.
+# never sends a message or moves money. Every route needs RECURA_API_KEY and fails closed,
+# and the health check stays unhealthy until the key is set.
 # The routes are described in docs/openapi-gate.json.
 #
 # The benchmark image is Dockerfile.bench.
@@ -46,6 +47,6 @@ WORKDIR /home/recura
 
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+  CMD ["python", "-c", "import json, urllib.request; h = json.load(urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)); assert h['api_key_configured'], 'RECURA_API_KEY is not set'"]
 
 CMD ["recura", "serve", "--gate-only", "--host", "0.0.0.0", "--port", "8000"]

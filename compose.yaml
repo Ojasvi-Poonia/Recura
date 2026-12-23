@@ -1,15 +1,19 @@
 # The contract check with PostgreSQL 16 keeping its record.
 #
-#   RECURA_API_KEY=change-me docker compose up --build
+#   export RECURA_API_KEY=$(openssl rand -hex 32)
+#   docker compose up --build
 #   curl -s localhost:8000/health
 #
-# The database password is for this local stack only; set POSTGRES_PASSWORD to change it.
+# The gate is published on localhost only. The database is not published at all, so its
+# password never leaves the compose network. The gate connects as the database owner
+# because it installs the append-only triggers at start-up; a deployment that wants a
+# narrower runtime role creates the tables and triggers first, as that owner.
 services:
   db:
     image: postgres:16
     environment:
       POSTGRES_USER: recura
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-recura}
+      POSTGRES_PASSWORD: recura
       POSTGRES_DB: recura
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -27,9 +31,9 @@ services:
         condition: service_healthy
     environment:
       RECURA_API_KEY: ${RECURA_API_KEY:?set RECURA_API_KEY}
-      RECURA_SHADOW_DB: postgresql+psycopg://recura:${POSTGRES_PASSWORD:-recura}@db:5432/recura
+      RECURA_SHADOW_DB: postgresql+psycopg://recura:recura@db:5432/recura
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
 
 volumes:
   pgdata:

@@ -29,15 +29,10 @@ RUN apt-get update \
 
 WORKDIR /app
 
-# Dependencies first, so editing source does not invalidate the install layer.
-COPY pyproject.toml README.md ./
-# fastapi + httpx are here only so the build-time test run covers the webhook surface;
-# `make eval` itself never imports them.
-RUN pip install "pydantic>=2.9" "pyyaml>=6.0" "sqlalchemy>=2.0" "numpy>=1.26" \
-    "hypothesis>=6.100" \
-                "fastapi>=0.115" "httpx>=0.27" "pytest>=8.0"
-
 COPY . .
+# The project itself, as the wheel installs it: the CLI tests start `recura` in a
+# subprocess outside the checkout, and the gate and receipt tests need their extras.
+RUN pip install ".[api,receipts]" "pytest>=8.0" "hypothesis>=6.100"
 
 # Fail the BUILD rather than ship an image that silently degrades. Without fixtures,
 # `make eval` falls back to the rules-only path and ablation 4 becomes meaningless -
@@ -48,6 +43,7 @@ RUN test -n "$(ls fixtures/*.json 2>/dev/null)" || ( \
       exit 1 )
 
 # Prove the image works at build time, not on the user's machine.
-RUN make seed && python -m pytest -q
+# Files outside this image's allowlist (the gate Dockerfile, docs/) are skipped by name.
+RUN make seed && RECURA_BENCH_IMAGE_BUILD=1 python -m pytest -q
 
 CMD ["make", "eval"]

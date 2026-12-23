@@ -406,7 +406,8 @@ The contract check also ships as a non-root service image (routes in
 
 ```bash
 docker build -t recura-gate .                     # the gate; the benchmark is Dockerfile.bench
-RECURA_API_KEY=change-me docker compose up --build    # with PostgreSQL 16 keeping the record
+export RECURA_API_KEY=$(openssl rand -hex 32)
+docker compose up --build                         # with PostgreSQL 16 keeping the record
 ```
 
 ---

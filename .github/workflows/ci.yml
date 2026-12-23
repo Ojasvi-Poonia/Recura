@@ -131,7 +131,8 @@ jobs:
         run: docker build -t recura-gate .
       - name: The gate runs as a non-root user, answers checks and fails closed
         run: |
-          test "$(docker run --rm --entrypoint id recura-gate -u)" != "0"
+          uid=$(docker run --rm --entrypoint id recura-gate -u)
+          test "$uid" = "10001"
           docker run -d --name gate -p 8000:8000 -e RECURA_API_KEY=ci-only-key recura-gate
           for i in $(seq 1 30); do
             status=$(docker inspect -f '{{.State.Health.Status}}' gate)
