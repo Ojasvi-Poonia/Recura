@@ -29,7 +29,7 @@ neutrality is the reason it exists.
 | Capability | Entry point | State |
 |---|---|---|
 | Decision loop: triage, diagnose, decide, govern, learn | `src/agent.py` | Measured on a synthetic cohort only |
-| Policy contract, 23 rules, outside the model's reach | `policy.yaml`, `src/policy/` | Every rule has a test proving it blocks and a provenance entry; the benchmark runs a frozen 20-rule copy |
+| Policy contract, 24 rules, outside the model's reach | `policy.yaml`, `src/policy/` | Every rule has a test proving it blocks and a provenance entry; the benchmark runs a frozen 20-rule copy |
 | Operator records | `POST /records/*`, `src/policy/records.py` | Consent, opt-out, debit attempts and pre-debit notices; the stricter of record and caller wins |
 | `recura` command and package | `pip install` from GitHub, `src/cli.py` | `classify`, `check`, `rules status`, `audit`, `serve`; CI installs the wheel on three OSes. Not on PyPI yet |
 | Advisory MCP server | `recura mcp`, `src/mcp_server.py` | Takes proposals only; unknown facts answer `cannot_check`. Registry metadata ready; listing waits on PyPI release |
@@ -47,6 +47,7 @@ neutrality is the reason it exists.
 | Contract check for other systems | `POST /policy/check` | Counts contacts from its own record and the caller's, whichever is stricter; PostgreSQL 16 and MySQL 8 serialize each customer's checks across workers |
 | Contact record, judged against the contract | `POST /policy/contacts`, `make contact-export` | Single tenant; an allowed check holds the slot in one server process; `POST /policy/holds/{check_id}/release` gives it back early |
 | Sender contact-log audit | `make contact-audit`, `recura contact-audit` | Offline HTML and breach CSV; local HMAC pseudonyms; evaluates the live contract. Database comparison requires gate customer ids stored as the same pseudonyms |
+| UPI Reserve Pay debits checked against their block | `retry.upi_reserve_pay.debit_within_block`, `reserve_pay` on `POST /policy/check` | NPCI circular section 16, verbatim; revoked, expired and over-block debits refused. Not on `recura check` or the MCP server yet; the circular states no amount or validity cap, so none is encoded |
 | Razorpay test-mode integration | `make tier1` | Verified against the live test API |
 | Gateways: Razorpay, Stripe, Cashfree, PhonePe, Juspay, Adyen, Braintree, Checkout.com | `/webhooks/{gateway}`, `config/psp/` | Every transcribed code translated, by test; Razorpay, Stripe and Cashfree post directly; only INR decided on |
 

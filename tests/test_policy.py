@@ -17,7 +17,7 @@ from src.models import (
     FailureClass,
     Recoverability,
 )
-from src.policy.engine import EpisodeState, evaluate, load_policy, rule_ids
+from src.policy.engine import EpisodeState, ReservePay, evaluate, load_policy, rule_ids
 
 NOW = datetime(2026, 3, 10, 11, 0, tzinfo=IST)  # a Tuesday, inside the contact window
 
@@ -71,6 +71,10 @@ BLOCK_SCENARIOS: dict[str, tuple] = {
     "retry.upi_autopay.max_attempts_per_sequence": (
         mk_decision(action=ActionType.RETRY_SCHEDULED, source_type="mandate"),
         mk_state(method="upi", attempts_this_mandate_cycle=4)),
+    "retry.upi_reserve_pay.debit_within_block": (
+        mk_decision(action=ActionType.RETRY_NOW, amount_paise=2),
+        mk_state(reserve_pay=ReservePay(remaining_paise=1,
+                                        expires_at=NOW + timedelta(days=1)))),
     "contact.max_per_customer_per_7d": (mk_decision(), mk_state(contacts_last_7d=3)),
     "contact.min_hours_between": (
         mk_decision(), mk_state(contacts_last_7d=1, last_contact_at=NOW - timedelta(hours=1))),

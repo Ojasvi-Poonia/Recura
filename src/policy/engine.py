@@ -59,6 +59,15 @@ def load_benchmark_policy() -> dict:
 
 
 @dataclass(frozen=True)
+class ReservePay:
+    """The UPI Reserve Pay block a debit would draw on, as the merchant last saw it."""
+
+    remaining_paise: int
+    expires_at: datetime
+    revoked: bool = False
+
+
+@dataclass(frozen=True)
 class EpisodeState:
     """Everything the policy engine needs to know. All observable."""
 
@@ -84,6 +93,8 @@ class EpisodeState:
     method: str | None = None
     # When the customer opted out, if known. A consent request is judged against it.
     opted_out_at: datetime | None = None
+    # The UPI Reserve Pay block this debit draws on, when it draws on one.
+    reserve_pay: ReservePay | None = None
 
 
 @dataclass
@@ -314,9 +325,11 @@ def _pre_debit_notice(ctx: Ctx) -> RuleOutcome:
 
 
 def _is_upi_autopay_debit(ctx: Ctx) -> bool:
+    # A Reserve Pay debit is a UPI mandate debit too, but not an AutoPay execution.
     return (ctx.decision.action in (ActionType.RETRY_NOW, ActionType.RETRY_SCHEDULED)
             and ctx.decision.params.get("source_type") == "mandate"
-            and (ctx.state.method or "").lower() == "upi")
+            and (ctx.state.method or "").lower() == "upi"
+            and ctx.state.reserve_pay is None)
 
 
 @rule("retry.upi_autopay.peak_hours", needs=("retry", "upi_autopay", "peak_hours"))
@@ -370,6 +383,37 @@ def _upi_autopay_attempts(ctx: Ctx) -> RuleOutcome:
             "retry.upi_autopay.max_attempts_per_sequence",
             f"This mandate's sequence has had {made} debit attempts; NPCI permits "
             f"{limit} (one attempt and three retries) per sequence number."))
+    return RuleOutcome()
+
+
+@rule("retry.upi_reserve_pay.debit_within_block",
+      needs=("retry", "upi_reserve_pay", "debit_within_block"))
+def _reserve_pay_block(ctx: Ctx) -> RuleOutcome:
+    """NPCI UPI Consolidated Circular v1.0 (18 Sep 2026), section 16, UPI Reserve Pay.
+
+    Funds stay blocked "till the time mandate is expired, revoked or the mandate amount
+    is exhausted" (16.3), and "the current block limits (unutilized) are always checked
+    before initiating a debit" (16.8). A debit is judged at the time it would run: now,
+    or when it is scheduled.
+    """
+    block = ctx.state.reserve_pay
+    if block is None or ctx.decision.action not in RETRY_ACTIONS:
+        return RuleOutcome()
+    rule_id = "retry.upi_reserve_pay.debit_within_block"
+    at = ctx.now if ctx.decision.action is ActionType.RETRY_NOW else _scheduled_at(ctx)
+    if block.revoked:
+        return RuleOutcome(_block(rule_id, "The customer revoked this UPI Reserve Pay "
+                                  "block; no debit may be drawn on it."))
+    if at >= block.expires_at:
+        return RuleOutcome(_block(rule_id, f"This UPI Reserve Pay block expired at "
+                                  f"{block.expires_at.isoformat()}; a debit at "
+                                  f"{at.isoformat()} has no block to draw on."))
+    amount = int(ctx.decision.params.get("amount_paise", 0))
+    if amount > block.remaining_paise:
+        return RuleOutcome(_block(
+            rule_id, f"A debit of Rs {amount / 100:.2f} exceeds the Rs "
+                     f"{block.remaining_paise / 100:.2f} left unused on this UPI Reserve "
+                     f"Pay block (NPCI circular, section 16.8)."))
     return RuleOutcome()
 
 

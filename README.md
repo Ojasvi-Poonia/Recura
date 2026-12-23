@@ -423,7 +423,7 @@ For every rupee at risk, five steps, 1–5 times across up to 21 days:
 | **1 Triage** | Is this recoverable at all? | 31 of 115 Razorpay error codes are *merchant* bugs, not customer failures |
 | **2 Diagnose** | What went wrong? | **LLM proposes** — returns a distribution, not a label |
 | **3 Decide** | Which action maximises expected value? | **Maths decides** — argmax over ~12 candidates |
-| **4 Govern** | Am I permitted to? | **Policy vetoes** — 23 deterministic rules the model cannot read (the benchmark runs the frozen 20) |
+| **4 Govern** | Am I permitted to? | **Policy vetoes** — 24 deterministic rules the model cannot read (the benchmark runs the frozen 20) |
 | **5 Learn** | Did it work? | Beta posteriors, Thompson-sampled, soft credit across the belief |
 
 ```
@@ -686,7 +686,7 @@ src/
   models.py           domain model; integer paise, frozen, extra="forbid"
   taxonomy/           115 Razorpay reason codes -> failure class + triage
   decide/             EV, Thompson sampling, LLM diagnosis, context multipliers, preview priors
-  policy/             23 deterministic rules; the LLM cannot import this;
+  policy/             24 deterministic rules; the LLM cannot import this;
                       check.py puts another system's action to the same contract
   act/                provider adapters, cost model, DLT messaging, voice
   ledger/             append-only, enforced by DB triggers

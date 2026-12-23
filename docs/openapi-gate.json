@@ -785,6 +785,16 @@
             "title": "Purpose",
             "type": "string"
           },
+          "reserve_pay": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReservePayBlock"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "scheduled_at": {
             "anyOf": [
               {
@@ -966,6 +976,33 @@
           }
         },
         "title": "ReleaseRequest",
+        "type": "object"
+      },
+      "ReservePayBlock": {
+        "additionalProperties": false,
+        "description": "The UPI Reserve Pay block a debit would draw on, as the merchant last saw it:\nwhat is left unused, when it expires, and whether the customer revoked it.",
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "remaining_paise": {
+            "minimum": 0.0,
+            "title": "Remaining Paise",
+            "type": "integer"
+          },
+          "revoked": {
+            "default": false,
+            "title": "Revoked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "remaining_paise",
+          "expires_at"
+        ],
+        "title": "ReservePayBlock",
         "type": "object"
       },
       "ValidationError": {
