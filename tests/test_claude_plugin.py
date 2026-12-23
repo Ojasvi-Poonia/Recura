@@ -6,9 +6,12 @@ tool names the skills tell Claude to call.
 """
 
 import json
+import os
 import re
 import tomllib
 from pathlib import Path
+
+import pytest
 
 from src.mcp_server import TOOLS
 from src.models import ActionType, Channel
@@ -19,6 +22,10 @@ MARKETPLACE = ROOT / ".claude-plugin" / "marketplace.json"
 PLUGIN = ROOT / "plugins" / "recura"
 SKILLS = ("decode-payment-failure", "check-before-contact")
 TOOL_NAMES = {tool.__name__ for tool in TOOLS}
+
+# The benchmark image's build context holds only what it runs on, not the plugin.
+pytestmark = pytest.mark.skipif(bool(os.getenv("RECURA_BENCH_IMAGE_BUILD")),
+                                reason="the plugin is not in the benchmark image")
 
 
 def _json(path: Path) -> dict:
