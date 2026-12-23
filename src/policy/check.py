@@ -95,7 +95,14 @@ from ..models import (
     PolicyVerdict,
     SourceType,
 )
-from ..policy.engine import EpisodeState, _hhmm, _in_quiet_hours, evaluate, load_policy
+from ..policy.engine import (
+    EpisodeState,
+    ReservePay,
+    _hhmm,
+    _in_quiet_hours,
+    evaluate,
+    load_policy,
+)
 from ..policy.records import OperatorRecords, RecordsUsed, gate_counts_today
 from ..taxonomy.mapping import classify
 
@@ -200,6 +207,15 @@ class CustomerState(_Request):
     escalations_today: int = Field(default=0, ge=0)
 
 
+class ReservePayBlock(_Request):
+    """The UPI Reserve Pay block a debit would draw on, as the merchant last saw it:
+    what is left unused, when it expires, and whether the customer revoked it."""
+
+    remaining_paise: int = Field(ge=0)
+    expires_at: datetime
+    revoked: bool = False
+
+
 class ProposedAction(_Request):
     event_id: str = Field(min_length=1, max_length=MAX_ID_LENGTH)
     customer_id: str = Field(min_length=1, max_length=MAX_ID_LENGTH)
@@ -224,12 +240,22 @@ class ProposedAction(_Request):
     # "consent_request": this nudge asks the customer for consent again. Only a nudge can
     # be one, and only the check accepts it; Recura's own loop never proposes one.
     purpose: Literal["recovery", "consent_request"] = "recovery"
+    # The UPI Reserve Pay block this debit draws on (NPCI circular, section 16). Only a
+    # UPI mandate debit can carry one, and it can only add a refusal, never remove one.
+    reserve_pay: ReservePayBlock | None = None
     customer: CustomerState = Field(default_factory=CustomerState)
 
     @model_validator(mode="after")
     def _only_a_nudge_asks_for_consent(self) -> ProposedAction:
         if self.purpose == "consent_request" and self.action is not ActionType.NUDGE:
             raise ValueError("purpose consent_request needs action NUDGE")
+        if self.reserve_pay is not None and not (
+                self.action in (ActionType.RETRY_NOW, ActionType.RETRY_SCHEDULED)
+                and self.source_type == "mandate" and (self.method or "").lower() == "upi"
+                and self.amount_paise > 0):
+            raise ValueError("reserve_pay needs a UPI mandate debit: action RETRY_NOW or "
+                             "RETRY_SCHEDULED, source_type mandate, method upi, and an "
+                             "amount above zero")
         return self
 
 
@@ -387,6 +413,10 @@ def verdict_for(proposal: ProposedAction, now: datetime,
                            if priceable else 0),
         method=proposal.method,
         opted_out_at=_aware(known.opted_out_at),
+        reserve_pay=(None if proposal.reserve_pay is None else ReservePay(
+            remaining_paise=proposal.reserve_pay.remaining_paise,
+            expires_at=_aware(proposal.reserve_pay.expires_at),
+            revoked=proposal.reserve_pay.revoked)),
     )
     return evaluate(decision, state, now, policy)
 

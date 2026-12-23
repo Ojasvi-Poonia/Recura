@@ -29,7 +29,7 @@ neutrality is the reason it exists.
 | Capability | Entry point | State |
 |---|---|---|
 | Decision loop: triage, diagnose, decide, govern, learn | `src/agent.py` | Measured on a synthetic cohort only |
-| Policy contract, 23 rules, outside the model's reach | `policy.yaml`, `src/policy/` | Every rule has a test proving it blocks and a provenance entry; the benchmark runs a frozen 20-rule copy |
+| Policy contract, 24 rules, outside the model's reach | `policy.yaml`, `src/policy/` | Every rule has a test proving it blocks and a provenance entry; the benchmark runs a frozen 20-rule copy |
 | Operator records | `POST /records/*`, `src/policy/records.py` | Consent, opt-out, debit attempts and pre-debit notices; the stricter of record and caller wins |
 | `recura` command and package | `pip install` from GitHub, `src/cli.py` | `classify`, `check`, `rules status`, `audit`, `serve`; CI installs the wheel on three OSes. Not on PyPI yet |
 | Advisory MCP server | `recura mcp`, `src/mcp_server.py` | Takes proposals only; unknown facts answer `cannot_check`. Registry metadata ready; listing waits on PyPI release |
@@ -50,6 +50,7 @@ neutrality is the reason it exists.
 | Sender contact-log audit | `make contact-audit`, `recura contact-audit` | Offline HTML and breach CSV; local HMAC pseudonyms; evaluates the live contract. Database comparison requires gate customer ids stored as the same pseudonyms |
 | Counts in the docs checked against the files | `make counts`, `eval/doc_counts.py` | Rule, code-row and fixture counts; a test fails on any stale figure, and the test count is no longer quoted |
 | Simulated sends labelled, salt from configuration | `make eval`, `RECURA_ASSIGNMENT_SALT` | The eval prints "Messages sent (simulated)"; `make serve SHADOW=1` warns when the salt is the public default |
+| UPI Reserve Pay debits checked against their block | `retry.upi_reserve_pay.debit_within_block`, `reserve_pay` on `POST /policy/check` | NPCI circular section 16, quoted; revoked, expired, exhausted and over-block debits refused. The block is the caller's word, so it only adds refusals: AutoPay limits still apply until a record says which mandates are Reserve Pay. A pass for a scheduled debit is provisional. Not on `recura check` or the MCP server yet; the circular states no amount or validity cap, so none is encoded |
 | Razorpay test-mode integration | `make tier1` | Verified against the live test API |
 | Gateways: Razorpay, Stripe, Cashfree, PhonePe, Juspay, Adyen, Braintree, Checkout.com | `/webhooks/{gateway}`, `config/psp/` | Every transcribed code translated, by test; Razorpay, Stripe and Cashfree post directly; only INR decided on |
 

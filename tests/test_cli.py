@@ -33,6 +33,8 @@ STRUCTURAL = {
     "retry.upi_autopay.peak_hours", "escalation.to_human_above_paise",
     # The proposal states when the episode began; that is part of what is proposed.
     "episode.max_days",
+    # The Reserve Pay block is named by the proposal; a gate proposal cannot name one.
+    "retry.upi_reserve_pay.debit_within_block",
 }
 
 

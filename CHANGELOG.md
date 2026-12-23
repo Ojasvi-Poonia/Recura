@@ -12,6 +12,9 @@ Nothing has been published to PyPI yet. Install from GitHub:
 
 ### Added
 
+- UPI Reserve Pay: a debit that names its block is refused when the block is revoked,
+  expired, exhausted or smaller than the debit (NPCI consolidated circular, section 16).
+  The block only tightens a verdict. (#25)
 - A Claude Code plugin: `/plugin install recura --marketplace Ojasvi-Poonia/Recura` adds
   the MCP server and two skills, decoding a payment failure and checking before a contact.
   (#22)
