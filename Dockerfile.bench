@@ -7,7 +7,7 @@
 #
 # The service image (the contract check, contacts, holds and records) is ./Dockerfile.
 #
-# No API key is needed for any of that. `fixtures/` ships 872 cached model responses
+# No API key is needed for any of that. `fixtures/` ships 871 cached model responses
 # keyed by SHA-256 of (model, prompt, payload), so the LLM path replays exactly rather
 # than being re-queried. The Anthropic and Google SDKs are imported lazily and are
 # therefore NOT installed here - they are needed only to regenerate fixtures.

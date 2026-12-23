@@ -705,7 +705,7 @@ eval/
   validate.py         A/A and placebo negative controls
   ablate.py  sweep.py  replay.py  calibration.py  metrics.py
 config/               costs, markets, DLT templates, PSP profiles, preview priors
-fixtures/             872 cached LLM responses - why eval needs no API key
+fixtures/             871 cached LLM responses - why eval needs no API key
 demo/                 webhook and shadow-mode scripts, Hinglish voice samples
 ```
 
@@ -721,7 +721,8 @@ demo/                 webhook and shadow-mode scripts, Hinglish voice samples
 | [`docs/DATA_HANDLING.md`](docs/DATA_HANDLING.md) | What a deployment stores, where, and what never leaves the machine |
 | [`SECURITY.md`](SECURITY.md) | How to report a vulnerability, and what counts as one |
 
-**1,038 tests** as of 2026-12-21. Run `make test`.
+Run `make test` for the suite, and `make counts` to check every count the docs quote
+against the files behind it.
 
 ---
 
@@ -742,7 +743,16 @@ which exercises the integration against Razorpay's live test-mode API.
 Nothing is ever sent to a real customer, and no real payment is ever made. Test-mode
 keys only — a live Razorpay key is refused at construction.
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md): DCO sign-off, and how to transcribe a gateway's codes
+or a regulation's text so a reader can check it. Changes are listed in
+[CHANGELOG.md](CHANGELOG.md). Security reports go privately, as [SECURITY.md](SECURITY.md)
+describes.
+
 ## Licence
 
 [Apache-2.0](LICENSE). Use it, change it, ship it; keep the notice. See [`NOTICE`](NOTICE)
-for the note on gateway trademarks and transcribed error codes.
+for the note on gateway trademarks and transcribed error codes, and
+[`LICENSING.md`](LICENSING.md) for what contributions and the transcribed tables are
+licensed under.

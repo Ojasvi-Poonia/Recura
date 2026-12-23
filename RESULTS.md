@@ -593,6 +593,6 @@ make sweep       # section 7
 make replay      # section 8
 ```
 
-No API key is required for any of it. `fixtures/` contains 872 cached model responses,
+No API key is required for any of it. `fixtures/` contains 871 cached model responses,
 keyed by SHA-256 of (model, prompt, payload), so the LLM path replays exactly rather
 than being re-queried. A key is needed only to regenerate them.
