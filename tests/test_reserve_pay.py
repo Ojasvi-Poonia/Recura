@@ -24,7 +24,7 @@ from src.policy.engine import (
 from tests.test_policy import mk_decision, mk_state
 
 RULE = "retry.upi_reserve_pay.debit_within_block"
-AT = datetime(2026, 3, 10, 11, 0, tzinfo=IST)   # inside an AutoPay peak window, on purpose
+AT = datetime(2026, 3, 10, 14, 0, tzinfo=IST)   # outside the AutoPay peak windows
 
 
 def block(remaining=50_000, expires=AT + timedelta(days=30), revoked=False) -> ReservePay:
@@ -83,15 +83,37 @@ def test_a_scheduled_debit_is_judged_at_its_scheduled_time():
     assert evaluate(sooner, held, AT).allowed
 
 
-def test_reserve_pay_debits_are_not_held_to_the_autopay_rules():
-    """Section 12.8 is AutoPay. A Reserve Pay debit follows the user's purchase (16.7),
-    so the AutoPay peak hours and its per-sequence cap do not apply to it."""
-    four = state(reserve_pay=block(), attempts_this_mandate_cycle=4)
+def test_naming_a_block_never_takes_the_autopay_rules_away():
+    """The block is the caller's word. Until a record says which mandates are Reserve
+    Pay, naming one may add a refusal but must not remove the AutoPay limits."""
+    peak = AT.replace(hour=11)
+    assert "retry.upi_autopay.peak_hours" in blocked(
+        evaluate(debit(), state(reserve_pay=block()), peak))
     raised = load_policy()
     raised = {**raised, "retry": {**raised["retry"], "max_attempts_per_mandate_cycle": 9}}
-    verdict = evaluate(debit(), four, AT, raised)
-    assert not blocked(verdict) & {"retry.upi_autopay.peak_hours",
-                                   "retry.upi_autopay.max_attempts_per_sequence"}
+    four = state(reserve_pay=block(), attempts_this_mandate_cycle=4)
+    assert "retry.upi_autopay.max_attempts_per_sequence" in blocked(
+        evaluate(debit(), four, AT, raised))
+
+
+def test_a_debit_scheduled_in_the_past_is_judged_now():
+    expired = state(reserve_pay=block(expires=AT - timedelta(hours=1)))
+    backdated = debit(ActionType.RETRY_SCHEDULED,
+                      scheduled_at=(AT - timedelta(hours=2)).isoformat())
+    assert blocked(evaluate(backdated, expired, AT)) == {RULE}
+
+
+def test_an_exhausted_block_refuses_any_debit():
+    verdict = evaluate(debit(amount=0), state(reserve_pay=block(remaining=0)), AT)
+    assert blocked(verdict) == {RULE}
+
+
+def test_times_with_no_zone_are_read_in_the_market_zone_by_the_engine():
+    naive_expiry = state(reserve_pay=block(expires=datetime(2026, 3, 10, 13, 0)))
+    assert blocked(evaluate(debit(), naive_expiry, AT)) == {RULE}
+    later = debit(ActionType.RETRY_SCHEDULED, scheduled_at="2026-03-10T16:00:00")
+    assert blocked(evaluate(later, state(reserve_pay=block(expires=AT + timedelta(hours=1))),
+                            AT)) == {RULE}
 
 
 def test_a_debit_with_no_block_is_not_judged_by_this_rule():
@@ -120,15 +142,31 @@ def test_the_contract_check_reads_the_block_from_the_proposal():
     assert verdict_for(_proposal(amount_paise=50_000), AT.replace(hour=14)).allowed
 
 
-def test_only_a_debit_can_draw_on_a_block():
+@pytest.mark.parametrize("change", [
+    {"action": ActionType.NUDGE},
+    {"action": ActionType.SWITCH_METHOD},
+    {"method": "card"},
+    {"source_type": "payment"},
+    {"amount_paise": 0},
+])
+def test_only_a_upi_mandate_debit_can_draw_on_a_block(change):
     with pytest.raises(ValidationError, match="reserve_pay"):
-        _proposal(action=ActionType.NUDGE)
+        _proposal(**change)
+
+
+def test_the_block_reaches_the_check_through_the_records_path(tmp_path):
+    from sqlalchemy import create_engine
+
+    from src.policy.check import PolicyCheckLog, check
+    log = PolicyCheckLog(create_engine(f"sqlite:///{tmp_path / 'c.db'}", future=True))
+    over = check(_proposal(), AT, log)
+    assert RULE in {b.rule_id for b in over.blocked_by}
 
 
 
 def test_a_block_time_with_no_zone_is_read_in_the_market_zone():
     naive = _proposal(reserve_pay=ReservePayBlock(remaining_paise=50_000,
-                                                 expires_at=datetime(2026, 3, 10, 13, 0)),
+                                                 expires_at=datetime(2026, 3, 10, 15, 0)),
                       amount_paise=10_000)
-    assert RULE in blocked(verdict_for(naive, AT.replace(hour=14)))
-    assert verdict_for(naive, AT.replace(hour=12)).allowed
+    assert RULE in blocked(verdict_for(naive, AT.replace(hour=15, minute=30)))
+    assert verdict_for(naive, AT).allowed

@@ -74,9 +74,9 @@ retry:
   # NPCI UPI Consolidated Circular NPCI/UPI/CC/01 v1.0 (18 September 2026), section 16,
   # UPI Reserve Pay (formerly Single Block Multiple Debits): a debit drawn on a block must
   # fit what is left unused, before the block expires and while it is not revoked (16.3,
-  # 16.8). Judged only when the proposal names the block; NOT in the frozen benchmark
-  # contract. The circular states no amount or validity cap; press figures are not
-  # encoded. A Reserve Pay debit is still a mandate debit to the RBI pre-debit rule;
+  # 16.8). Judged only when the proposal names the block, which can add a refusal but
+  # never lifts the AutoPay rules above; NOT in the frozen benchmark contract. The
+  # circular states no amount or validity cap; press figures are not encoded. A Reserve Pay debit is still a mandate debit to the RBI pre-debit rule;
   # whether RBI's framework reaches it has not been read. Checked 2026-12-23.
   upi_reserve_pay:
     debit_within_block: true
@@ -242,15 +242,19 @@ provenance:
     url: https://www.npci.org.in/uploads/UPI_Consolidated_Circular_f9c023a0ef.pdf
     clause: section 16 (UPI Reserve Pay), paras 16.3 and 16.8
     quote: >-
-      Member shall ensure that the current block limits (unutilized) are always checked
-      before initiating a debit.
+      16.3: the fund shall remain blocked in the account till the time mandate is
+      expired, revoked or the mandate amount is exhausted. 16.8: Member shall ensure
+      that the current block limits (unutilized) are always checked before initiating a
+      debit.
     issued: "2026-09-18"
     effective: "2026-09-18"
     checked: "2026-12-23"
     binds: >-
-      Every UPI member (16.8); the remitter bank keeps the block until it is expired,
-      revoked or exhausted (16.3). A merchant drawing on a block cannot lawfully debit
-      past any of the three, whoever checks it.
+      16.8 binds every UPI member; 16.3 binds the remitter bank. Neither names the
+      merchant. Recura's reading: a debit past an expired, revoked or exhausted block
+      would be refused downstream, so it is refused before it is tried. The effective
+      date is the consolidated circular's; section 1.4 keeps the dates of the circulars
+      it consolidates, and Reserve Pay's original circular has not been read.
   retry.max_attempts_per_mandate_cycle:
     kind: merchant
   retry.forbidden_for_classes:

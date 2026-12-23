@@ -96,7 +96,6 @@ from ..models import (
     SourceType,
 )
 from ..policy.engine import (
-    RETRY_ACTIONS,
     EpisodeState,
     ReservePay,
     _hhmm,
@@ -239,7 +238,7 @@ class ProposedAction(_Request):
     # be one, and only the check accepts it; Recura's own loop never proposes one.
     purpose: Literal["recovery", "consent_request"] = "recovery"
     # The UPI Reserve Pay block this debit draws on (NPCI circular, section 16). Only a
-    # retry can carry one.
+    # UPI mandate debit can carry one, and it can only add a refusal, never remove one.
     reserve_pay: ReservePayBlock | None = None
     customer: CustomerState = Field(default_factory=CustomerState)
 
@@ -247,8 +246,13 @@ class ProposedAction(_Request):
     def _only_a_nudge_asks_for_consent(self) -> ProposedAction:
         if self.purpose == "consent_request" and self.action is not ActionType.NUDGE:
             raise ValueError("purpose consent_request needs action NUDGE")
-        if self.reserve_pay is not None and self.action not in RETRY_ACTIONS:
-            raise ValueError("reserve_pay needs a retry action: only a debit draws on a block")
+        if self.reserve_pay is not None and not (
+                self.action in (ActionType.RETRY_NOW, ActionType.RETRY_SCHEDULED)
+                and self.source_type == "mandate" and (self.method or "").lower() == "upi"
+                and self.amount_paise > 0):
+            raise ValueError("reserve_pay needs a UPI mandate debit: action RETRY_NOW or "
+                             "RETRY_SCHEDULED, source_type mandate, method upi, and an "
+                             "amount above zero")
         return self
 
 

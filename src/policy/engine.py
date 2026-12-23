@@ -325,11 +325,11 @@ def _pre_debit_notice(ctx: Ctx) -> RuleOutcome:
 
 
 def _is_upi_autopay_debit(ctx: Ctx) -> bool:
-    # A Reserve Pay debit is a UPI mandate debit too, but not an AutoPay execution.
+    # A Reserve Pay debit is held to these too. The block is the caller's word, and a
+    # caller's word may only tighten a verdict, never take a rule away.
     return (ctx.decision.action in (ActionType.RETRY_NOW, ActionType.RETRY_SCHEDULED)
             and ctx.decision.params.get("source_type") == "mandate"
-            and (ctx.state.method or "").lower() == "upi"
-            and ctx.state.reserve_pay is None)
+            and (ctx.state.method or "").lower() == "upi")
 
 
 @rule("retry.upi_autopay.peak_hours", needs=("retry", "upi_autopay", "peak_hours"))
@@ -386,6 +386,10 @@ def _upi_autopay_attempts(ctx: Ctx) -> RuleOutcome:
     return RuleOutcome()
 
 
+def _in_market_zone(at: datetime) -> datetime:
+    return at if at.tzinfo is not None else at.replace(tzinfo=get_market().timezone)
+
+
 @rule("retry.upi_reserve_pay.debit_within_block",
       needs=("retry", "upi_reserve_pay", "debit_within_block"))
 def _reserve_pay_block(ctx: Ctx) -> RuleOutcome:
@@ -393,25 +397,30 @@ def _reserve_pay_block(ctx: Ctx) -> RuleOutcome:
 
     Funds stay blocked "till the time mandate is expired, revoked or the mandate amount
     is exhausted" (16.3), and "the current block limits (unutilized) are always checked
-    before initiating a debit" (16.8). A debit is judged at the time it would run: now,
-    or when it is scheduled.
+    before initiating a debit" (16.8). A debit is judged at the later of now and its
+    scheduled time, against the block as the caller last saw it. A pass for a scheduled
+    debit is provisional: the block can change before it runs, so check again then.
     """
     block = ctx.state.reserve_pay
-    if block is None or ctx.decision.action not in RETRY_ACTIONS:
+    if block is None or ctx.decision.action not in (ActionType.RETRY_NOW,
+                                                     ActionType.RETRY_SCHEDULED):
         return RuleOutcome()
     rule_id = "retry.upi_reserve_pay.debit_within_block"
-    at = ctx.now if ctx.decision.action is ActionType.RETRY_NOW else _scheduled_at(ctx)
+    now = _in_market_zone(ctx.now)
+    at = (now if ctx.decision.action is ActionType.RETRY_NOW
+          else max(now, _in_market_zone(_scheduled_at(ctx))))
+    expires = _in_market_zone(block.expires_at)
     if block.revoked:
         return RuleOutcome(_block(rule_id, "The customer revoked this UPI Reserve Pay "
                                   "block; no debit may be drawn on it."))
-    if at >= block.expires_at:
+    if at >= expires:
         return RuleOutcome(_block(rule_id, f"This UPI Reserve Pay block expired at "
-                                  f"{block.expires_at.isoformat()}; a debit at "
+                                  f"{expires.isoformat()}; a debit at "
                                   f"{at.isoformat()} has no block to draw on."))
     amount = int(ctx.decision.params.get("amount_paise", 0))
-    if amount > block.remaining_paise:
+    if block.remaining_paise == 0 or amount > block.remaining_paise:
         return RuleOutcome(_block(
-            rule_id, f"A debit of Rs {amount / 100:.2f} exceeds the Rs "
+            rule_id, f"A debit of Rs {amount / 100:.2f} does not fit the Rs "
                      f"{block.remaining_paise / 100:.2f} left unused on this UPI Reserve "
                      f"Pay block (NPCI circular, section 16.8)."))
     return RuleOutcome()
