@@ -121,3 +121,30 @@ jobs:
           rules = subprocess.run([recura, "rules", "status"], check=True,
                                  capture_output=True, text=True).stdout
           assert "rules in policy.yaml" in rules, rules
+
+  # Build both images and prove the gate image serves, unprivileged and failing closed.
+  images:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the gate image
+        run: docker build -t recura-gate .
+      - name: The gate runs as a non-root user, answers checks and fails closed
+        run: |
+          test "$(docker run --rm --entrypoint id recura-gate -u)" != "0"
+          docker run -d --name gate -p 8000:8000 -e RECURA_API_KEY=ci-only-key recura-gate
+          for i in $(seq 1 30); do
+            status=$(docker inspect -f '{{.State.Health.Status}}' gate)
+            [ "$status" = healthy ] && break
+            [ "$status" = unhealthy ] && break
+            sleep 2
+          done
+          docker logs gate
+          test "$(docker inspect -f '{{.State.Health.Status}}' gate)" = healthy
+          curl -fsS localhost:8000/health | tee /dev/stderr | grep -q '"records_kept":true'
+          body='{"event_id":"pay_1","customer_id":"cust_1","action":"NUDGE","amount_paise":249900,"episode_started_at":"2026-03-09T11:00:00+05:30","source_type":"payment","failure_reason":"insufficient_funds","channel":"sms","template_id":"tpl_funds_01","purpose":"recovery","customer":{"consented_channels":["sms"]}}'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "$body" localhost:8000/policy/check)" = 401
+          curl -fsS -H 'Authorization: Bearer ci-only-key' -H 'Content-Type: application/json' -d "$body" localhost:8000/policy/check | tee /dev/stderr | grep -q '"allowed"'
+          docker rm -f gate
+      - name: Build the benchmark image (runs the test suite inside)
+        run: docker build -f Dockerfile.bench -t recura-bench .

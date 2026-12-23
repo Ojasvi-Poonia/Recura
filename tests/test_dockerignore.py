@@ -27,7 +27,7 @@ DOCKERIGNORE = ROOT / ".dockerignore"
 # Top-level entries the image needs. Adding one here is a deliberate decision, made in
 # the same commit as the `!entry` line in .dockerignore.
 ALLOWED_TOP_LEVEL = {
-    "pyproject.toml", "README.md", "Makefile", "policy.yaml",
+    "pyproject.toml", "setup.py", "README.md", "Makefile", "policy.yaml",
     "src", "eval", "tests", "config", "data", "fixtures",
     "LICENSE", "NOTICE", ".dockerignore",
 }
@@ -53,7 +53,8 @@ HOSTILE = [
     "data/results.json", "data/tier1.json", "data/merchant_failures.csv",
     "data/exports/stripe_dec.json", "data/shadow.db-journal", "data/shadow.db-wal",
     "src/ledger/x.sqlite", "demo/checkout/order.json",
-    "docs/ROADMAP.md", "CLAUDE.md", "Dockerfile", ".github/workflows/ci.yml",
+    "docs/ROADMAP.md", "CLAUDE.md", "Dockerfile", "Dockerfile.bench", "compose.yaml",
+    "docs/openapi-gate.json", ".github/workflows/ci.yml",
 ]
 
 # Files the build needs. An allowlist that is too tight fails the build or, worse,

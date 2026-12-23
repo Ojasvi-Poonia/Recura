@@ -401,6 +401,14 @@ make serve SHADOW=1          # shadow mode; then: make shadow-report
 make serve-gate              # only the contract check, without the decision engine
 ```
 
+The contract check also ships as a non-root service image (routes in
+[docs/openapi-gate.json](docs/openapi-gate.json)):
+
+```bash
+docker build -t recura-gate .                     # the gate; the benchmark is Dockerfile.bench
+RECURA_API_KEY=change-me docker compose up --build    # with PostgreSQL 16 keeping the record
+```
+
 ---
 
 ## What it does

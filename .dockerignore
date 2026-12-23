@@ -8,9 +8,11 @@
 
 *
 
-# What the Dockerfile COPYs and what `make seed`, `pytest`, `make eval`,
+# What the two Dockerfiles COPY and what `make seed`, `pytest`, `make eval`,
 # `make validate` and `make ablate` read inside the image.
 !pyproject.toml
+# The gate image builds the wheel, and setup.py bundles the contract into it.
+!setup.py
 !README.md
 !Makefile
 !policy.yaml
