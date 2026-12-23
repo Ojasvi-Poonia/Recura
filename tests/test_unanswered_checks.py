@@ -7,12 +7,18 @@ allowed, with a contact hold. The caller was told "cannot_check"; the record sai
 "allowed"; and the hold then blocked the next, identical question as a held slot.
 """
 
+import json
 from datetime import timedelta
 
 from sqlalchemy import create_engine
 
 from src.models import ActionType, Channel
-from src.policy.check import CANNOT_CHECK_RULE, PolicyCheckLog
+from src.policy.check import (
+    CANNOT_CHECK_RULE,
+    PolicyCheckLog,
+    customer_locks,
+    verify_receipts,
+)
 from src.policy.records import ConsentRecord
 from src.policy.unknowns import GateProposal, gate_check
 from tests.test_cli import NOW
@@ -54,3 +60,36 @@ def test_cannot_check_offers_no_send_time():
     result = gate_check(_nudge(scheduled_at=late), late, _log_with_consent())
     assert result.answer == "cannot_check", result
     assert result.send_at is None
+
+
+def test_a_refusal_resting_only_on_unrecorded_facts_is_recorded_as_cannot_check():
+    log = _log_with_consent()
+    retry = GateProposal(event_id="e1", customer_id="c1", action=ActionType.RETRY_NOW,
+                         amount_paise=49900, episode_started_at=NOW - timedelta(days=1),
+                         source_type="mandate", method="upi")   # no mandate_id: unknown
+    result = gate_check(retry, NOW, log)
+    assert result.answer == "cannot_check", result
+    (row,) = log.for_customer("c1")
+    assert json.loads(row["blocked_rules"]) == [CANNOT_CHECK_RULE]
+
+
+def test_a_real_block_is_still_recorded_as_itself():
+    log = _log_with_consent()
+    late = NOW.replace(hour=22)
+    retry = GateProposal(event_id="e1", customer_id="c1", action=ActionType.RETRY_NOW,
+                         amount_paise=49900, episode_started_at=late - timedelta(days=40))
+    result = gate_check(retry, late, log)
+    assert result.answer == "blocked", result
+    (row,) = log.for_customer("c1")
+    recorded = json.loads(row["blocked_rules"])
+    assert CANNOT_CHECK_RULE not in recorded
+    assert {b.rule_id for b in result.blocked_by} <= set(recorded)
+
+
+def test_lock_rows_are_not_mistaken_for_unreceipted_checks():
+    # PostgreSQL and MySQL write a customer_locks row per customer, outside the record.
+    log = _log_with_consent()
+    gate_check(_nudge(), NOW, log)
+    with log.engine.begin() as conn:
+        conn.execute(customer_locks.insert().values(customer_id="c1"))
+    assert verify_receipts(log).failures == []

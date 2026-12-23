@@ -896,7 +896,9 @@ def _cannot_check(verdict: PolicyVerdict, unchecked: tuple[str, ...]) -> PolicyV
 def _answer(proposal: ProposedAction, now: datetime, log: PolicyCheckLog | None,
             policy: dict | None, unchecked: tuple[str, ...] = ()) -> CheckResult:
     verdict, history = _verdict(proposal, log, now, policy)
-    if unchecked and verdict.allowed:
+    # A refusal that rests only on rules whose facts nobody recorded is no finding either:
+    # record what the caller is told, "cannot check", not a breach nobody established.
+    if unchecked and not [b for b in verdict.rules_blocked if b.rule_id not in unchecked]:
         verdict = _cannot_check(verdict, unchecked)
     # A new send time is only offered for an action that may be sent at all. Returning
     # one beside "blocked" reads as "try again at nine", which is not what was decided.
@@ -956,10 +958,15 @@ if __name__ == "__main__":
 
 
 def receipted_tables() -> tuple[Table, ...]:
-    """Every table whose rows carry a receipt (src/ledger/receipts.py)."""
+    """Every table whose rows carry a receipt (src/ledger/receipts.py).
+
+    Not customer_locks: its rows are lock handles for PostgreSQL and MySQL, written
+    outside the record's transactions, and say nothing about any check.
+    """
     from .records import metadata as record_metadata
 
-    return (*metadata.tables.values(), *record_metadata.tables.values())
+    return (*(t for t in metadata.tables.values() if t.name != customer_locks.name),
+            *record_metadata.tables.values())
 
 
 def policy_receipt_owner(engine: Engine, table_name: str, row: dict) -> str:
