@@ -121,3 +121,17 @@ jobs:
           rules = subprocess.run([recura, "rules", "status"], check=True,
                                  capture_output=True, text=True).stdout
           assert "rules in policy.yaml" in rules, rules
+
+  # The marketplace and plugin must load in Claude Code; --strict fails on warnings too.
+  plugin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install -g @anthropic-ai/claude-code
+      - name: Validate the marketplace and the plugin
+        run: |
+          claude plugin validate . --strict
+          claude plugin validate plugins/recura --strict

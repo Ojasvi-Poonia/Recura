@@ -82,6 +82,13 @@ and an unknown fact answers `cannot_check`, never `allowed`.
 
 Install it with `pip install "recura[mcp] @ git+https://github.com/Ojasvi-Poonia/Recura"`.
 
+In Claude Code, the plugin brings the server with two skills, `decode-payment-failure` and
+`check-before-contact` (it needs [uv](https://docs.astral.sh/uv/)):
+
+```
+/plugin install recura --marketplace Ojasvi-Poonia/Recura
+```
+
 **Make the record tamper-proof.** Every check, contact and operator record gets a
 receipt in a per-customer hash chain. `recura receipts sign` signs the chain heads with
 your Ed25519 key; publish the root anywhere you do not control, and `recura verify --public-key <hex>`

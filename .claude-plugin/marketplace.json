@@ -1,0 +1,17 @@
+{
+  "name": "recura",
+  "description": "Recura's advisory gate for failed-payment recovery, for Claude Code.",
+  "owner": {
+    "name": "Ojasvi Poonia",
+    "url": "https://github.com/Ojasvi-Poonia"
+  },
+  "plugins": [
+    {
+      "name": "recura",
+      "source": "./plugins/recura",
+      "description": "Decode payment failure codes from eight gateways and check a retry or customer contact against the contract before it happens. Never sends a message or moves money.",
+      "category": "payments",
+      "tags": ["payments", "compliance", "mcp", "india"]
+    }
+  ]
+}
