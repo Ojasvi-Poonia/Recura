@@ -4,7 +4,7 @@ VENV ?= ./.venv/bin
 # FIRST command in the README quickstart - failed outright on 3.11 and 3.12.
 PYTHON ?= python3
 PORT ?= 8000
-.PHONY: help install test seed run eval ablate sweep replay contact-audit serve-gate
+.PHONY: help install test seed run eval ablate sweep replay contact-audit serve-gate power-table openapi
 
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-10s\033[0m %s\n",$$1,$$2}'
@@ -38,6 +38,9 @@ serve:  ## run the webhook receiver on :8000; SHADOW=1 also decides and logs, se
 
 serve-gate:  ## serve only the contract check on :8000 (needs RECURA_API_KEY; RECURA_SHADOW_DB keeps records)
 	$(VENV)/python -m uvicorn src.api.gate:gate_app --host 127.0.0.1 --port $(PORT)
+
+openapi:  ## regenerate docs/openapi-gate.json, the contract check's routes as the image serves them
+	$(VENV)/python -c "import json; from src.api.gate import gate_app; print(json.dumps(gate_app.openapi(), indent=2, sort_keys=True))" > docs/openapi-gate.json
 
 shadow-tick:  ## decide due shadow follow-ups once (cron), only when the server is not ticking itself
 	$(VENV)/python -m src.shadow --db $(SHADOW_DB) --tick
@@ -96,3 +99,6 @@ sweep: seed  ## Tier 3: sensitivity sweep across generator parameterisations
 
 replay: seed  ## policy-diff harness: replay the cohort under altered contracts
 	$(VENV)/python -m eval.replay
+
+power-table:  ## customers a real holdout needs: make power-table [M=4 CV=0.49 ICC=0.05 OUT=pilot.md]
+	$(VENV)/python -m eval.power$(if $(M), --failures-per-customer $(M))$(if $(CV), --cv $(CV))$(if $(ICC), --icc $(ICC))$(if $(OUT), --out $(OUT))

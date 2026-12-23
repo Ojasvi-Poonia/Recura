@@ -27,8 +27,9 @@ DOCKERIGNORE = ROOT / ".dockerignore"
 # Top-level entries the image needs. Adding one here is a deliberate decision, made in
 # the same commit as the `!entry` line in .dockerignore.
 ALLOWED_TOP_LEVEL = {
-    "pyproject.toml", "README.md", "Makefile", "policy.yaml",
-    "src", "eval", "tests", "config", "data", "fixtures",
+    "pyproject.toml", "setup.py", "README.md", "RESULTS.md", "server.json", "Makefile",
+    "policy.yaml",
+    "src", "eval", "tests", "config", "data", "fixtures", "docs",
     "LICENSE", "NOTICE", ".dockerignore",
 }
 
@@ -53,14 +54,17 @@ HOSTILE = [
     "data/results.json", "data/tier1.json", "data/merchant_failures.csv",
     "data/exports/stripe_dec.json", "data/shadow.db-journal", "data/shadow.db-wal",
     "src/ledger/x.sqlite", "demo/checkout/order.json",
-    "docs/ROADMAP.md", "CLAUDE.md", "Dockerfile", ".github/workflows/ci.yml",
+    "config/credentials.json", "data/samples/private.pem", "fixtures/local.key",
+    "src/api/client_secret.json", "data/psp_codes/id_ed25519",
+    "docs/ROADMAP.md", "CLAUDE.md", "Dockerfile", "Dockerfile.bench", "compose.yaml",
+    "docs/openapi-gate.json", ".github/workflows/ci.yml",
 ]
 
 # Files the build needs. An allowlist that is too tight fails the build or, worse,
 # ships an image whose `make eval` silently degrades.
 REQUIRED = [
-    "pyproject.toml", "README.md", "Makefile", "policy.yaml",
-    "src/models.py", "src/clock.py", "eval/generate_cohort.py", "eval/run_batch.py",
+    "pyproject.toml", "setup.py", "README.md", "RESULTS.md", "server.json", "Makefile",
+    "policy.yaml", "docs/POWER.md", "src/models.py", "src/clock.py", "eval/generate_cohort.py", "eval/run_batch.py",
     "eval/CALIBRATION.md", "config/costs.yaml", "config/benchmark_priors.json",
     "data/razorpay_error_reasons.csv", "data/samples/stripe_charges.json",
     "data/calibration/contact_fatigue_uci.json", "tests/test_dockerignore.py",

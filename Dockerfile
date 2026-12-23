@@ -1,51 +1,52 @@
-# Recura - reproduce the headline number on a clean machine.
+# Recura gate - the contract check as a service.
 #
-#   docker build -t recura .
-#   docker run --rm recura                 # the metrics table
-#   docker run --rm recura make validate   # the negative controls behind it
-#   docker run --rm recura make ablate     # what each component contributes
+#   docker build -t recura-gate .
+#   docker run --rm -p 127.0.0.1:8000:8000 -e RECURA_API_KEY="$(openssl rand -hex 32)" recura-gate
+#   docker compose up            # the same, with PostgreSQL 16 keeping the record
 #
-# No API key is needed for any of that. `fixtures/` ships 872 cached model responses
-# keyed by SHA-256 of (model, prompt, payload), so the LLM path replays exactly rather
-# than being re-queried. The Anthropic and Google SDKs are imported lazily and are
-# therefore NOT installed here - they are needed only to regenerate fixtures.
+# Serves POST /policy/check, contacts, holds and operator records (`recura serve
+# --gate-only`). It never loads the decision engine, a language model or shadow mode, and
+# never sends a message or moves money. Every route needs RECURA_API_KEY and fails closed,
+# and the health check stays unhealthy until the key is set.
+# The routes are described in docs/openapi-gate.json.
+#
+# The benchmark image is Dockerfile.bench.
+
+FROM python:3.13-slim AS wheel
+
+ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+WORKDIR /build
+# Only what the wheel is built from (setup.py bundles the contract and code lists).
+COPY pyproject.toml setup.py README.md LICENSE NOTICE policy.yaml ./
+COPY src/ src/
+COPY config/ config/
+COPY data/razorpay_error_reasons.csv data/stripe_decline_codes.csv data/
+COPY data/psp_codes/ data/psp_codes/
+COPY data/samples/ data/samples/
+RUN pip wheel --no-deps --wheel-dir /wheels .
 
 FROM python:3.13-slim
 
-# PYTHONHASHSEED is pinned because determinism is the whole point of this image.
+# The record is SQLite on the volume unless a PostgreSQL or MySQL URL is given (compose.yaml).
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PYTHONHASHSEED=0 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    VENV=/usr/local/bin
+    RECURA_SHADOW_DB=sqlite:////data/recura.db
 
-# `make` is the documented entry point; nothing else is needed at runtime.
-RUN apt-get update \
- && apt-get install -y --no-install-recommends make \
- && rm -rf /var/lib/apt/lists/*
+COPY --from=wheel /wheels /wheels
+RUN pip install "$(ls /wheels/recura-*.whl)[api,postgres,mysql]" && rm -rf /wheels
 
-WORKDIR /app
+# A fixed, unprivileged user. /data holds the SQLite record when no database URL is set.
+RUN groupadd --system --gid 10001 recura \
+ && useradd --system --uid 10001 --gid recura --home-dir /home/recura --create-home recura \
+ && mkdir /data && chown recura:recura /data
+VOLUME ["/data"]
+USER 10001:10001
+WORKDIR /home/recura
 
-# Dependencies first, so editing source does not invalidate the install layer.
-COPY pyproject.toml README.md ./
-# fastapi + httpx are here only so the build-time test run covers the webhook surface;
-# `make eval` itself never imports them.
-RUN pip install "pydantic>=2.9" "pyyaml>=6.0" "sqlalchemy>=2.0" "numpy>=1.26" \
-    "hypothesis>=6.100" \
-                "fastapi>=0.115" "httpx>=0.27" "pytest>=8.0"
+EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD ["python", "-c", "import json, urllib.request; h = json.load(urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)); assert h['api_key_configured'], 'RECURA_API_KEY is not set'"]
 
-COPY . .
-
-# Fail the BUILD rather than ship an image that silently degrades. Without fixtures,
-# `make eval` falls back to the rules-only path and ablation 4 becomes meaningless -
-# and nothing in the output would say so.
-RUN test -n "$(ls fixtures/*.json 2>/dev/null)" || ( \
-      echo "ERROR: fixtures/ is empty. make eval would silently fall back to the" && \
-      echo "rules-only path. Run 'make fixtures' and commit them before building." && \
-      exit 1 )
-
-# Prove the image works at build time, not on the user's machine.
-RUN make seed && python -m pytest -q
-
-CMD ["make", "eval"]
+CMD ["recura", "serve", "--gate-only", "--host", "0.0.0.0", "--port", "8000"]

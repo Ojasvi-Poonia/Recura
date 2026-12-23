@@ -280,6 +280,8 @@ compared against **its own** randomised holdout:
 receivables, and the intervals widen exactly as the samples shrink — mandate has 291 control
 events, receivables 193. That is the whole explanation for why the two smallest surfaces
 have the widest bands, and it is a power story rather than a capability one.
+How many customers a real holdout needs is in [docs/POWER.md](docs/POWER.md)
+(`make power-table`).
 
 Reporting them separately was not decoration. In an earlier revision checkout abandonment
 came out at +2.94pp with an interval spanning zero while the pooled number looked healthy,
@@ -407,6 +409,15 @@ make voice       # Hinglish recovery audio samples
 make audit FILE=…  PSP=…     # recovery audit of your own export
 make serve SHADOW=1          # shadow mode; then: make shadow-report
 make serve-gate              # only the contract check, without the decision engine
+```
+
+The contract check also ships as a non-root service image (routes in
+[docs/openapi-gate.json](docs/openapi-gate.json)):
+
+```bash
+docker build -t recura-gate .                     # the gate; the benchmark is Dockerfile.bench
+export RECURA_API_KEY=$(openssl rand -hex 32)
+docker compose up --build                         # with PostgreSQL 16 keeping the record
 ```
 
 ---

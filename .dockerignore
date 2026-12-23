@@ -8,10 +8,17 @@
 
 *
 
-# What the Dockerfile COPYs and what `make seed`, `pytest`, `make eval`,
+# What the two Dockerfiles COPY and what `make seed`, `pytest`, `make eval`,
 # `make validate` and `make ablate` read inside the image.
 !pyproject.toml
+# The gate image builds the wheel, and setup.py bundles the contract into it.
+!setup.py
 !README.md
+# Read by the test run inside the benchmark image.
+!RESULTS.md
+!server.json
+# The generated power table: tests/test_power.py checks it is current.
+!docs/POWER.md
 !Makefile
 !policy.yaml
 !src/
@@ -47,3 +54,12 @@
 **/*.py[cod]
 **/.pytest_cache
 **/*.egg-info
+# Keys, certificates and credential files, wherever someone drops one.
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/id_rsa*
+**/id_ed25519*
+**/*credentials*
+**/*secret*

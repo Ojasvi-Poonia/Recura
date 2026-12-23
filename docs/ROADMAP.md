@@ -37,12 +37,14 @@ neutrality is the reason it exists.
 | Tamper-evident receipts | `recura receipts sign`, `recura verify` | Contract-check and shadow-ledger rows covered by per-customer (or episode/event) hash chains and Ed25519-signed roots |
 | Append-only ledger | `src/ledger/` | Database triggers on SQLite, PostgreSQL 16 and MySQL 8; a failed install stops start-up. CI refuses UPDATE/DELETE on operator-record tables on PostgreSQL and MySQL; no missing-privilege test yet |
 | Benchmark with holdout, A/A, placebo, ablations, sweep, replay | `make eval` and friends | Byte-identical across runs |
+| Power table for real holdouts | `make power-table`, [`docs/POWER.md`](POWER.md) | Customers per arm and failed payments needed per baseline, lift and holdout share; failures per customer and their spread from the synthetic cohort, ICC assumed at 0.05 until a pilot measures it |
 | Bring-your-own-data import and audit report | `make import`, `make audit` | Eight gateway profiles; export mapping is partial for Braintree and Juspay (see `GATEWAYS.md`) |
 | Shadow mode with a measured unaided baseline | `make serve SHADOW=1` | Single tenant, SQLite |
 | Shadow episodes that run their course in real time | `ShadowRecorder.tick()`, `make shadow-tick` | Follow-ups scheduled on the loop's spacing, replayable on a virtual clock |
 | Shadow ledger lookup by event id | `GET /shadow/episodes/{event_id}`, `make shadow-episode ID=pay_1` | Opening failure, decision history with EVs and policy reasons, outcome and next look |
 | Arm assignment on arrival, and an A/A check on live traffic | `src/assignment.py`, `make shadow-report` | Both arms untreated; no live test yet |
 | Contract check served alone | `recura serve --gate-only`, `make serve-gate`, `src/api/gate.py` | Check, contacts, holds and records without the agent, model providers or shadow mode; an import-graph test and a fresh-process test keep it that way |
+| Gate service image | `Dockerfile`, `compose.yaml`, `docs/openapi-gate.json` | Non-root, health-checked, built from the wheel; compose adds PostgreSQL 16. The benchmark image is `Dockerfile.bench`. Both build contexts come from an allowlist `.dockerignore`, checked by a test |
 | Contract check for other systems | `POST /policy/check` | Counts contacts from its own record and the caller's, whichever is stricter; PostgreSQL 16 and MySQL 8 serialize each customer's checks across workers |
 | Contact record, judged against the contract | `POST /policy/contacts`, `make contact-export` | Single tenant; an allowed check holds the slot in one server process; `POST /policy/holds/{check_id}/release` gives it back early |
 | Sender contact-log audit | `make contact-audit`, `recura contact-audit` | Offline HTML and breach CSV; local HMAC pseudonyms; evaluates the live contract. Database comparison requires gate customer ids stored as the same pseudonyms |
@@ -80,7 +82,6 @@ otherwise.
 
 | Item | Done when |
 |---|---|
-| **Images built from an allowlist** | `.dockerignore` ignores everything and re-includes only what the image needs, and a test checks that the build context holds only the allowlisted tree |
 | **Generated counts** | Test, rule and code-row counts in the docs come from a script, or are removed |
 | **Simulated sends labelled as simulated** | `make eval` prints "Messages sent (simulated)", and README and RESULTS follow. The eval reference output moves by that label only, in its own commit with the reason stated |
 | **Assignment salt from configuration** | `make serve` reads the salt from the environment, records a salt version (never the value) with each arm, and warns at start-up when it is the public default |
@@ -99,8 +100,6 @@ in [`docs/plans/pilot-readiness.md`](plans/pilot-readiness.md).
 | **Release v0.2.0** | Published with trusted publishing. CONTRIBUTING (DCO sign-off and the code-transcription procedure), SECURITY, LICENSING (Apache-2.0, no relicensing), a CHANGELOG and good first issues are in place. The CLI help, the OpenAPI description and the MCP server state that v0.x interfaces are unstable until 1.0 |
 | **Operator records** | Consent, opt-out, debit-attempt and pre-debit-notice records are insert-only and written with the API key, and the gate counts its own allowed actions, spend and escalations per day. Every `CustomerState` field is listed with its source: a record, the gate's own count, or the caller. For a covered field the check uses the stricter of record and caller, and a customer with no consent row has no consent. A test proves no caller can loosen a verdict on a covered field |
 | **Advisory MCP server** | `recura mcp` exposes `classify_failure`, `check_action` and `preview_decision`. `check_action` takes a proposal only. `preview_decision` takes failure fields only (gateway, code, amount, method, bank, source type). Customer state comes from operator records or is unknown, never from the model. A rule whose facts have no record answers "cannot check", and a test proves a missing fact never yields "allowed". No tool returns the contract itself. The AST invariant covers it. Registry metadata is ready; the listing waits on a PyPI release |
-| **Power table for real holdouts** | A generated page gives the customers (the unit of assignment) and events needed to detect 2, 3 and 5 points at 10% and 20% holdouts, at alpha 0.05 two-sided and 80% power, for baseline recovery of 10%, 20% and 30%, with the clustering assumption printed beside it |
-| **Gate service image** | A non-root image serves the gate, contact and hold routes, with a health check, compose file and committed OpenAPI. The benchmark image becomes `Dockerfile.bench` |
 
 ### Later: when someone asks for it
 
