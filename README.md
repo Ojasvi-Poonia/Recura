@@ -683,7 +683,7 @@ vulnerability, which is documented rather than quietly patched.
 
 ## Why it is built this way
 
-Ten [architecture decision records](https://github.com/Ojasvi-Poonia/Recura/blob/main/docs/adr/) cover the contestable choices — no agent
+Twelve [architecture decision records](https://github.com/Ojasvi-Poonia/Recura/tree/main/docs/adr/) cover the contestable choices — no agent
 framework, expected value over rules, the policy gate outside the model's reach,
 determinism from fixtures rather than temperature, and the calibration study that made us
 shrink our own model's confidence. Each records what we rejected and why.
@@ -719,7 +719,7 @@ demo/                 webhook and shadow-mode scripts, Hinglish voice samples
 |---|---|
 | [`RESULTS.md`](https://github.com/Ojasvi-Poonia/Recura/blob/main/RESULTS.md) | Full evidence: every table, every control, nine failure cases |
 | [`ARCHITECTURE.md`](https://github.com/Ojasvi-Poonia/Recura/blob/main/ARCHITECTURE.md) | Data flow, the three separated authorities, failure modes |
-| [`docs/adr/`](https://github.com/Ojasvi-Poonia/Recura/blob/main/docs/adr/) | Decision records — why no framework, why EV over rules |
+| [`docs/adr/`](https://github.com/Ojasvi-Poonia/Recura/tree/main/docs/adr/) | Decision records — why no framework, why EV over rules |
 | [`docs/PSP_PROFILES.md`](https://github.com/Ojasvi-Poonia/Recura/blob/main/docs/PSP_PROFILES.md) | Reading another gateway's export; adding a profile |
 | [`docs/ROADMAP.md`](https://github.com/Ojasvi-Poonia/Recura/blob/main/docs/ROADMAP.md) | What is built, what is not, and what comes next |
 | [`docs/DATA_HANDLING.md`](https://github.com/Ojasvi-Poonia/Recura/blob/main/docs/DATA_HANDLING.md) | What a deployment stores, where, and what never leaves the machine |

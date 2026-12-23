@@ -10,6 +10,15 @@ description = "Open-source decision and compliance layer for failed payments. Ne
 requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Office/Business :: Financial",
+]
 # Core: what `make eval`, `make validate`, `make ablate`, `make sweep` and `make replay`
 # need. Deliberately excludes the LLM SDKs - they are imported lazily and are required
 # only to REGENERATE fixtures, never to replay them.
@@ -21,6 +30,11 @@ dependencies = [
     # Policy windows are in Asia/Kolkata; Windows ships no tz database of its own.
     "tzdata>=2024.1",
 ]
+
+[project.urls]
+Repository = "https://github.com/Ojasvi-Poonia/Recura"
+Issues = "https://github.com/Ojasvi-Poonia/Recura/issues"
+Changelog = "https://github.com/Ojasvi-Poonia/Recura/blob/main/CHANGELOG.md"
 
 [project.scripts]
 recura = "recura.cli:main"

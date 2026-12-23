@@ -3,7 +3,8 @@ name: release
 # Publishes to PyPI by trusted publishing: no token is stored anywhere. PyPI's publisher
 # for `recura` names this repository, this file (release.yml) and the `pypi` environment,
 # so renaming any of them stops publishing. It runs only when a GitHub release is
-# published, and only from a tag that matches the package version (v0.2.0 for 0.2.0).
+# published (not a prerelease), only from a commit on main, and only from a tag that
+# matches the package version (v0.2.0 for 0.2.0).
 on:
   release:
     types: [published]
@@ -13,11 +14,15 @@ permissions:
 
 jobs:
   build:
+    if: ${{ !github.event.release.prerelease }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - name: The release commit must be on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
@@ -26,12 +31,15 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
         shell: python
         run: |
-          import os, re, tomllib
+          import os, re, sys, tomllib
           version = tomllib.load(open("pyproject.toml", "rb"))["project"]["version"]
           init = open("src/__init__.py").read()
-          assert f'__version__ = "{version}"' in init, "src/__init__.py disagrees"
-          assert os.environ["TAG"] == f"v{version}", (os.environ["TAG"], version)
-          assert re.fullmatch(r"\d+\.\d+\.\d+", version), f"{version} is not a release"
+          if not re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", version):
+              sys.exit(f"{version} is not a plain release version")
+          if f'__version__ = "{version}"' not in init:
+              sys.exit("src/__init__.py disagrees with pyproject.toml")
+          if os.environ["TAG"] != f"v{version}":
+              sys.exit(f"tag {os.environ['TAG']} does not match version {version}")
       - name: Build and check the sdist and wheel
         run: |
           python -m pip install build twine

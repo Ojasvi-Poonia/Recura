@@ -15,8 +15,9 @@ publishing until the publisher on PyPI is changed to match.
 2. Publish a GitHub release from main whose tag is `v` plus the version (`v0.2.0`). The
    workflow refuses any other tag, builds the sdist and wheel, checks them with
    `twine check --strict`, installs the wheel and asks it one question, then uploads.
-3. A version on PyPI can never be uploaded again, even after it is deleted. If anything
-   is wrong after upload, fix it and release the next patch version.
+3. A file on PyPI can never be uploaded again, even after it is deleted. If the package
+   is wrong after upload, fix it and release the next patch version. If only one of the
+   two files went up, re-run the failed publish job: the missing file can still be added.
 
 Optionally, require a reviewer on the `pypi` environment (repository Settings,
 Environments), so each upload waits for a click.

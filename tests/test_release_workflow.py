@@ -6,6 +6,7 @@ are pinned here, the workflow runs only on a published release, and only the pub
 job can mint the token.
 """
 
+import os
 import re
 import tomllib
 from pathlib import Path
@@ -16,7 +17,8 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "release.yml"
 
-pytestmark = pytest.mark.skipif(not WORKFLOW.exists(), reason="no checkout (bench image)")
+pytestmark = pytest.mark.skipif(bool(os.environ.get("RECURA_BENCH_IMAGE_BUILD")),
+                                reason="the bench image carries no .github/")
 
 
 def _workflow() -> dict:
@@ -25,8 +27,13 @@ def _workflow() -> dict:
     return data
 
 
-def test_it_runs_only_when_a_release_is_published():
-    assert _workflow()["on"] == {"release": {"types": ["published"]}}
+def test_it_runs_only_when_a_full_release_from_main_is_published():
+    wf = _workflow()
+    assert wf["on"] == {"release": {"types": ["published"]}}
+    build = wf["jobs"]["build"]
+    assert build["if"] == "${{ !github.event.release.prerelease }}"
+    runs = [step.get("run", "") for step in build["steps"]]
+    assert any("merge-base --is-ancestor" in r and "origin/main" in r for r in runs)
 
 
 def test_only_the_publish_job_in_the_pypi_environment_can_mint_a_token():
@@ -36,7 +43,8 @@ def test_only_the_publish_job_in_the_pypi_environment_can_mint_a_token():
     assert jobs["publish"]["environment"]["name"] == "pypi"
     assert jobs["publish"]["permissions"] == {"id-token": "write"}
     assert jobs["publish"]["needs"] == "build"
-    assert "permissions" not in jobs["build"]
+    assert all("permissions" not in job for name, job in jobs.items() if name != "publish")
+    assert "id-token" not in WORKFLOW.read_text().replace("id-token: write   #", "", 1)
 
 
 def test_every_action_is_pinned_to_a_full_commit():
