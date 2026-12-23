@@ -160,7 +160,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
     except ImportError:
         print("recura serve needs the api extra: pip install 'recura[api]'", file=sys.stderr)
         return 2
-    uvicorn.run(f"{__package__}.api.main:app", host=args.host, port=args.port)
+    target = "api.gate:gate_app" if args.gate_only else "api.main:app"
+    uvicorn.run(f"{__package__}.{target}", host=args.host, port=args.port)
     return 0
 
 
@@ -330,6 +331,9 @@ def parser() -> argparse.ArgumentParser:
     p = sub.add_parser("serve", help="Run the webhook receiver and contract check.")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8000)
+    p.add_argument("--gate-only", action="store_true",
+                   help="serve only the contract check, contacts, holds and records, "
+                        "without loading the decision engine or shadow mode")
     p.set_defaults(fn=cmd_serve)
 
     receipts = sub.add_parser("receipts", help="Sign the record so it can be verified later.")

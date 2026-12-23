@@ -246,3 +246,19 @@ def test_no_surface_an_operator_or_agent_can_reach_sends_or_moves_money():
             call()
     provider._client = lambda: pytest.fail("send_nudge opened a connection")
     assert provider.send_nudge("e", "sms", "t", "en", "k").simulated
+
+
+# src.act.costs is a price table the contract reads; every other src.act module acts.
+DECISION_STACK = ("src.agent", "src.decide", "src.shadow", "src.act.provider",
+                  "src.act.messaging", "src.act.voice", "anthropic", "google.genai",
+                  "google.generativeai")
+
+
+def test_the_contract_check_service_never_reaches_the_decision_stack():
+    """The gate answers from policy.yaml and the operator's records alone: nothing
+    reachable from it imports the agent, a language-model provider, shadow mode or an
+    adapter that acts (src/api/gate.py)."""
+    graph = _reachable("src.api.gate")
+    assert {"src.api.gate", "src.policy.check", "src.policy.records"} <= set(graph)
+    reached = set(graph) | {i for imports in graph.values() for i in imports}
+    assert not sorted(i for i in reached if i.startswith(DECISION_STACK))

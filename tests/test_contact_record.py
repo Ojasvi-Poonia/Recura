@@ -279,7 +279,7 @@ def test_export_lists_every_contact_with_its_status(log, tmp_path):
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv(api.SHADOW_DB_ENV, f"sqlite:///{tmp_path / 'api.db'}")
     monkeypatch.setenv(api.API_KEY_ENV, API_KEY)
-    monkeypatch.setattr(api, "_clock", VirtualClock(NOW))
+    monkeypatch.setattr(api.gate, "_clock", VirtualClock(NOW))
     api._recorder_for.cache_clear()
     api._check_log_for.cache_clear()
     client = TestClient(api.app)

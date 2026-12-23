@@ -244,7 +244,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv(api.API_KEY_ENV, "key_cf")
     for name in gateways():
         monkeypatch.setenv(secret_env(name), SECRET)
-    monkeypatch.setattr(api, "_clock", VirtualClock(NOW))
+    monkeypatch.setattr(api.gate, "_clock", VirtualClock(NOW))
     api._recorder_for.cache_clear()
     api._check_log_for.cache_clear()
     yield TestClient(api.app)
