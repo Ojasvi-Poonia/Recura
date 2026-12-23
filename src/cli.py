@@ -80,10 +80,12 @@ def cmd_classify(args: argparse.Namespace) -> int:
 def cmd_check(args: argparse.Namespace) -> int:
     from pydantic import ValidationError
 
-    from .policy.unknowns import GateProposal, gate_check
+    from .policy.unknowns import GateProposal, gate_check, reserve_pay_block
 
     now = _now(args.at)
     try:
+        block = reserve_pay_block(args.reserve_remaining, args.reserve_expires,
+                                   args.reserve_revoked)
         proposal = GateProposal(
             event_id=args.event, customer_id=args.customer, action=args.action.upper(),
             amount_paise=args.amount,
@@ -92,8 +94,9 @@ def cmd_check(args: argparse.Namespace) -> int:
             mandate_id=args.mandate, sequence=args.sequence, channel=args.channel,
             template_id=args.template,
             scheduled_at=_now(args.scheduled) if args.scheduled else None,
-            purpose="consent_request" if args.consent_request else "recovery")
-    except ValidationError as exc:
+            purpose="consent_request" if args.consent_request else "recovery",
+            reserve_pay=block)
+    except (ValidationError, ValueError) as exc:
         print(exc, file=sys.stderr)
         return 2
     log = None
@@ -302,6 +305,13 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--episode-started", help="when the failure happened (ISO time)")
     p.add_argument("--consent-request", action="store_true",
                    help="the nudge asks the customer for consent again")
+    p.add_argument("--reserve-remaining", type=int, metavar="PAISE",
+                   help="UPI Reserve Pay: what is left unused on the block the debit "
+                        "draws on (can only add a refusal)")
+    p.add_argument("--reserve-expires", metavar="TIME",
+                   help="UPI Reserve Pay: when that block expires (ISO time)")
+    p.add_argument("--reserve-revoked", action="store_true",
+                   help="UPI Reserve Pay: the customer revoked that block")
     p.add_argument("--at", help="answer as of this time (ISO); default now")
     p.add_argument("--db", help="database URL holding operator records (RECURA_SHADOW_DB)")
     p.set_defaults(fn=cmd_check)

@@ -332,6 +332,16 @@ def _is_upi_autopay_debit(ctx: Ctx) -> bool:
             and (ctx.state.method or "").lower() == "upi")
 
 
+def _peak_window(ctx: Ctx, at: datetime) -> list[tuple[dict, datetime]]:
+    """The AutoPay peak window `at` falls in, if any, and when it clears."""
+    for window in ctx.policy.get("retry", {}).get("upi_autopay", {}).get("peak_hours", []):
+        start, end = _hhmm(window["start"]), _hhmm(window["end"])
+        if start <= at.time() < end:
+            return [(window, at.replace(hour=end.hour, minute=end.minute, second=0,
+                                        microsecond=0))]
+    return []
+
+
 @rule("retry.upi_autopay.peak_hours", needs=("retry", "upi_autopay", "peak_hours"))
 def _upi_autopay_off_peak(ctx: Ctx) -> RuleOutcome:
     """NPCI UPI Consolidated Circular v1.0 (18 Sep 2026), section 12.8: AutoPay mandate
@@ -347,11 +357,7 @@ def _upi_autopay_off_peak(ctx: Ctx) -> RuleOutcome:
     tz = get_market().timezone
     at = (ctx.now if ctx.decision.action is ActionType.RETRY_NOW
           else _scheduled_at(ctx)).astimezone(tz)
-    for window in ctx.policy["retry"]["upi_autopay"]["peak_hours"]:
-        start, end = _hhmm(window["start"]), _hhmm(window["end"])
-        if not start <= at.time() < end:
-            continue
-        clears = at.replace(hour=end.hour, minute=end.minute, second=0, microsecond=0)
+    for window, clears in _peak_window(ctx, at):
         if ctx.decision.action is ActionType.RETRY_NOW:
             return RuleOutcome(_block(
                 "retry.upi_autopay.peak_hours",
@@ -409,6 +415,10 @@ def _reserve_pay_block(ctx: Ctx) -> RuleOutcome:
     now = _in_market_zone(ctx.now)
     at = (now if ctx.decision.action is ActionType.RETRY_NOW
           else max(now, _in_market_zone(_scheduled_at(ctx))))
+    if ctx.decision.action is ActionType.RETRY_SCHEDULED and _is_upi_autopay_debit(ctx):
+        # The AutoPay rule moves a debit out of a peak window; judge it where it will run.
+        for _window, clears in _peak_window(ctx, at.astimezone(get_market().timezone)):
+            at = clears
     expires = _in_market_zone(block.expires_at)
     if block.revoked:
         return RuleOutcome(_block(rule_id, "The customer revoked this UPI Reserve Pay "

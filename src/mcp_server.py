@@ -37,7 +37,7 @@ from typing import Any, Literal
 from . import __version__
 from .clock import SystemClock
 from .models import ActionType, Channel, ErrorObject, RiskEvent, SourceType
-from .policy.unknowns import GateProposal, gate_check
+from .policy.unknowns import GateProposal, gate_check, reserve_pay_block
 
 INSTRUCTIONS = (
     "Recura is a neutral compliance gate for failed-payment recovery. Call check_action "
@@ -90,19 +90,32 @@ def check_action(event_id: str, customer_id: str, action: ActionType, amount_pai
                  channel: Channel | None = None, template_id: str | None = None,
                  scheduled_at: str | None = None,
                  purpose: Literal["recovery", "consent_request"] = "recovery",
+                 reserve_remaining_paise: int | None = None,
+                 reserve_expires_at: str | None = None, reserve_revoked: bool = False,
                  ) -> dict[str, Any]:
     """Ask whether a retry, contact or escalation may go ahead, before taking it.
 
     Give the proposed action only. The answer is "allowed", "blocked" (with each rule and
     its reason), or "cannot_check" (with the rules whose facts nobody recorded). Act only
     on "allowed". `send_at`, when present, is the time the contract moved the action to.
+    For a UPI Reserve Pay debit, give the block it draws on (`reserve_remaining_paise`
+    and `reserve_expires_at`, and `reserve_revoked`). The block can only add a refusal.
     """
-    proposal = GateProposal(
-        event_id=event_id, customer_id=customer_id, action=action,
-        amount_paise=amount_paise, episode_started_at=_now(episode_started_at),
-        source_type=source_type, failure_reason=failure_reason, method=method,
-        mandate_id=mandate_id, sequence=sequence, channel=channel, template_id=template_id,
-        scheduled_at=_now(scheduled_at) if scheduled_at else None, purpose=purpose)
+    from pydantic import ValidationError
+
+    try:
+        block = reserve_pay_block(reserve_remaining_paise, reserve_expires_at,
+                                   reserve_revoked)
+        proposal = GateProposal(
+            event_id=event_id, customer_id=customer_id, action=action,
+            amount_paise=amount_paise, episode_started_at=_now(episode_started_at),
+            source_type=source_type, failure_reason=failure_reason, method=method,
+            mandate_id=mandate_id, sequence=sequence, channel=channel,
+            template_id=template_id,
+            scheduled_at=_now(scheduled_at) if scheduled_at else None, purpose=purpose,
+            reserve_pay=block)
+    except (ValidationError, ValueError) as exc:
+        return {"error": str(exc)}
     return gate_check(proposal, _now(None), _log).model_dump(mode="json")
 
 

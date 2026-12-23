@@ -23,9 +23,10 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..models import ActionType, BlockedRule, Channel, SourceType
+from .check import ReservePayBlock, require_reserve_pay_debit
 from .engine import CONTACT_ACTIONS, RETRY_ACTIONS, load_policy, rule_ids
 
 Answer = Literal["allowed", "blocked", "cannot_check"]
@@ -185,6 +186,28 @@ class GateProposal(BaseModel):
     template_id: str | None = Field(default=None, max_length=64)
     scheduled_at: datetime | None = None
     purpose: Literal["recovery", "consent_request"] = "recovery"
+    # The UPI Reserve Pay block the debit draws on. The proposer's word, so it can only
+    # add the block rule's refusal: it lifts no other rule and answers no unknown fact.
+    reserve_pay: ReservePayBlock | None = None
+
+    @model_validator(mode="after")
+    def _only_a_upi_mandate_debit_draws_on_a_block(self) -> GateProposal:
+        if self.reserve_pay is not None:
+            require_reserve_pay_debit(self.action, self.source_type, self.method,
+                                      self.amount_paise)
+        return self
+
+
+def reserve_pay_block(remaining: int | None, expires: str | None,
+                       revoked: bool) -> dict | None:
+    """The Reserve Pay block a proposal names: all of it, or none of it."""
+    if remaining is None and expires is None and not revoked:
+        return None
+    if remaining is None or expires is None or not expires.strip():
+        raise ValueError("a Reserve Pay block needs both the remaining amount (paise) and "
+                         "the expiry (ISO time)")
+    return {"remaining_paise": remaining, "expires_at": datetime.fromisoformat(expires),
+            "revoked": revoked}
 
 
 def gate_check(proposal: GateProposal, now: datetime, log=None,
