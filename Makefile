@@ -4,7 +4,7 @@ VENV ?= ./.venv/bin
 # FIRST command in the README quickstart - failed outright on 3.11 and 3.12.
 PYTHON ?= python3
 PORT ?= 8000
-.PHONY: help install test seed run eval ablate sweep replay contact-audit
+.PHONY: help install test seed run eval ablate sweep replay contact-audit power-table
 
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-10s\033[0m %s\n",$$1,$$2}'
@@ -93,3 +93,6 @@ sweep: seed  ## Tier 3: sensitivity sweep across generator parameterisations
 
 replay: seed  ## policy-diff harness: replay the cohort under altered contracts
 	$(VENV)/python -m eval.replay
+
+power-table:  ## customers a real holdout needs: make power-table [M=failures-per-customer] [ICC=0.05]
+	$(VENV)/python -m eval.power$(if $(M), --events-per-customer $(M))$(if $(ICC), --icc $(ICC))

@@ -36,6 +36,7 @@ neutrality is the reason it exists.
 | Tamper-evident receipts | `recura receipts sign`, `recura verify` | Contract-check and shadow-ledger rows covered by per-customer (or episode/event) hash chains and Ed25519-signed roots |
 | Append-only ledger | `src/ledger/` | Database triggers on SQLite, PostgreSQL 16 and MySQL 8; a failed install stops start-up. CI refuses UPDATE/DELETE on operator-record tables on PostgreSQL and MySQL; no missing-privilege test yet |
 | Benchmark with holdout, A/A, placebo, ablations, sweep, replay | `make eval` and friends | Byte-identical across runs |
+| Power table for real holdouts | `make power-table`, [`docs/POWER.md`](POWER.md) | Customers and failed payments needed per baseline, lift and holdout share; failures per customer from the synthetic cohort, ICC assumed at 0.05 until a pilot measures it |
 | Bring-your-own-data import and audit report | `make import`, `make audit` | Eight gateway profiles; export mapping is partial for Braintree and Juspay (see `GATEWAYS.md`) |
 | Shadow mode with a measured unaided baseline | `make serve SHADOW=1` | Single tenant, SQLite |
 | Shadow episodes that run their course in real time | `ShadowRecorder.tick()`, `make shadow-tick` | Follow-ups scheduled on the loop's spacing, replayable on a virtual clock |
@@ -99,7 +100,6 @@ in [`docs/plans/pilot-readiness.md`](plans/pilot-readiness.md).
 | **Operator records** | Consent, opt-out, debit-attempt and pre-debit-notice records are insert-only and written with the API key, and the gate counts its own allowed actions, spend and escalations per day. Every `CustomerState` field is listed with its source: a record, the gate's own count, or the caller. For a covered field the check uses the stricter of record and caller, and a customer with no consent row has no consent. A test proves no caller can loosen a verdict on a covered field |
 | **Advisory MCP server** | `recura mcp` exposes `classify_failure`, `check_action` and `preview_decision`. `check_action` takes a proposal only. `preview_decision` takes failure fields only (gateway, code, amount, method, bank, source type). Customer state comes from operator records or is unknown, never from the model. A rule whose facts have no record answers "cannot check", and a test proves a missing fact never yields "allowed". No tool returns the contract itself. The AST invariant covers it. Registry metadata is ready; the listing waits on a PyPI release |
 | **Claude Code plugin** | A marketplace in the repo bundles the MCP server with `decode-payment-failure` and `check-before-contact` skills, validated in CI |
-| **Power table for real holdouts** | A generated page gives the customers (the unit of assignment) and events needed to detect 2, 3 and 5 points at 10% and 20% holdouts, at alpha 0.05 two-sided and 80% power, for baseline recovery of 10%, 20% and 30%, with the clustering assumption printed beside it |
 | **Gate service image** | A non-root image serves the gate, contact and hold routes, with a health check, compose file and committed OpenAPI. The benchmark image becomes `Dockerfile.bench` |
 
 ### Later: when someone asks for it
