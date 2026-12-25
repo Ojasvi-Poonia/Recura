@@ -479,6 +479,72 @@
         "title": "DebitAttemptRecord",
         "type": "object"
       },
+      "EpisodeEventRecord": {
+        "additionalProperties": false,
+        "description": "Something that happened on one episode: the payment arrived, the customer\ndisputed it, a late authorisation came in, or the customer promised to pay by\n`due_at`. Each can only end or hold the chase, never restart it.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "customer_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Customer Id",
+            "type": "string"
+          },
+          "due_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due At"
+          },
+          "event_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Event Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "paid",
+              "disputed",
+              "late_authorised",
+              "promise_to_pay"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "ref": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ref"
+          }
+        },
+        "required": [
+          "customer_id",
+          "event_id",
+          "kind",
+          "at"
+        ],
+        "title": "EpisodeEventRecord",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -889,6 +955,11 @@
             ],
             "title": "Attempts This Mandate Cycle"
           },
+          "broken_promise_to_pay": {
+            "default": false,
+            "title": "Broken Promise To Pay",
+            "type": "boolean"
+          },
           "caller_looser_on": {
             "default": [],
             "items": {
@@ -904,6 +975,11 @@
             "title": "Consented Channels",
             "type": "array"
           },
+          "disputed": {
+            "default": false,
+            "title": "Disputed",
+            "type": "boolean"
+          },
           "gate_actions_today": {
             "title": "Gate Actions Today",
             "type": "integer"
@@ -915,6 +991,11 @@
           "gate_spend_today_paise": {
             "title": "Gate Spend Today Paise",
             "type": "integer"
+          },
+          "late_authorised": {
+            "default": false,
+            "title": "Late Authorised",
+            "type": "boolean"
           },
           "opted_out": {
             "title": "Opted Out",
@@ -931,6 +1012,11 @@
               }
             ],
             "title": "Opted Out At"
+          },
+          "paid": {
+            "default": false,
+            "title": "Paid",
+            "type": "boolean"
           },
           "pre_debit_notice_sent_at": {
             "anyOf": [
@@ -1401,6 +1487,57 @@
           }
         },
         "summary": "Record Debit Attempt"
+      }
+    },
+    "/records/episode-events": {
+      "post": {
+        "description": "A payment, dispute, late authorisation or promise to pay on one episode.",
+        "operationId": "record_episode_event_records_episode_events_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EpisodeEventRecord"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordStored"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record Episode Event"
       }
     },
     "/records/opt-out": {

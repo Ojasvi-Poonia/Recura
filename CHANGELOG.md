@@ -8,6 +8,12 @@ Every pull request that changes behaviour adds a line under **Unreleased**.
 ## Unreleased
 
 - The Claude Code plugin starts `recura[mcp]==0.2.0` from PyPI instead of a GitHub commit.
+- `POST /records/episode-events` records a payment, dispute, late authorisation or promise
+  to pay on an episode. A recorded payment, dispute or late authorisation, or a promise
+  whose due time passed unpaid, refuses what its rule covers on the check, `recura check
+  --db` and the MCP server; with no record, those facts stay unknown (the HTTP check still
+  takes the caller's report). A record `ref` sent again with a different fact is now
+  refused (409) instead of being reported as already recorded.
 
 ## 0.2.0
 
