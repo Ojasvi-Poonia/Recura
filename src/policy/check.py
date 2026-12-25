@@ -83,6 +83,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
 from ..act.costs import direct_cost_paise
+from ..holdout import HOLDOUT_REASON, HOLDOUT_RULE, Holdout, HoldoutUsed, holds_back
 from ..ledger import receipts
 from ..ledger.store import make_append_only
 from ..market import get_market
@@ -289,6 +290,8 @@ class HistoryUsed(BaseModel):
     held_until: datetime | None = None   # when the last of those holds lapses
     # What the operator's records said, when records are kept (src/policy/records.py).
     records: RecordsUsed | None = None
+    # The customer's arm, when the sender runs a measurement holdout (src/holdout.py).
+    holdout: HoldoutUsed | None = None
 
 
 class CheckResult(BaseModel):
@@ -911,7 +914,8 @@ def _hold(check_id: str, proposal: ProposedAction, verdict: PolicyVerdict,
 
 
 def check(proposal: ProposedAction, now: Now, log: PolicyCheckLog | None = None,
-          policy: dict | None = None, unchecked: tuple[str, ...] = ()) -> CheckResult:
+          policy: dict | None = None, unchecked: tuple[str, ...] = (),
+          holdout: Holdout | None = None) -> CheckResult:
     """Answer, and write the answer down if there is somewhere to write it.
 
     The record is written BEFORE the answer is returned. A caller that is told "allowed"
@@ -921,11 +925,14 @@ def check(proposal: ProposedAction, now: Now, log: PolicyCheckLog | None = None,
     `unchecked` names rules whose facts nobody recorded (src/policy/unknowns.py). Passing
     them with nothing else wrong is not an allowance: the check is answered and recorded
     as refused by CANNOT_CHECK_RULE, holds no slot and offers no send time.
+
+    With a `holdout`, the customer's arm is recorded, and a recovery action the contract
+    allows for a held-out customer is refused by HOLDOUT_RULE instead (src/holdout.py).
     """
     if log is None:
-        return _answer(proposal, _read(now), None, policy, unchecked)
+        return _answer(proposal, _read(now), None, policy, unchecked, holdout)
     with log.turn(proposal.customer_id):
-        return _answer(proposal, _read(now), log, policy, unchecked)
+        return _answer(proposal, _read(now), log, policy, unchecked, holdout)
 
 
 def _cannot_check(verdict: PolicyVerdict, unchecked: tuple[str, ...]) -> PolicyVerdict:
@@ -936,9 +943,23 @@ def _cannot_check(verdict: PolicyVerdict, unchecked: tuple[str, ...]) -> PolicyV
         "rules_blocked": (BlockedRule(rule_id=CANNOT_CHECK_RULE, reason=reason),)})
 
 
+def _held_out(verdict: PolicyVerdict) -> PolicyVerdict:
+    return verdict.model_copy(update={
+        "allowed": False, "modified_params": None, "required_action": None,
+        "rules_blocked": (BlockedRule(rule_id=HOLDOUT_RULE, reason=HOLDOUT_REASON),)})
+
+
 def _answer(proposal: ProposedAction, now: datetime, log: PolicyCheckLog | None,
-            policy: dict | None, unchecked: tuple[str, ...] = ()) -> CheckResult:
+            policy: dict | None, unchecked: tuple[str, ...] = (),
+            holdout: Holdout | None = None) -> CheckResult:
     verdict, history = _verdict(proposal, log, now, policy)
+    if holdout is not None:
+        arm = holdout.used(proposal.customer_id)
+        history = history.model_copy(update={"holdout": arm})
+        # Only an allowance becomes "held out": a refusal stays the contract's refusal,
+        # and a consent request is never held back.
+        if verdict.allowed and proposal.purpose == "recovery" and holds_back(arm):
+            verdict = _held_out(verdict)
     # A refusal that rests only on rules whose facts nobody recorded is no finding either:
     # record what the caller is told, "cannot check", not a breach nobody established.
     if unchecked and not [b for b in verdict.rules_blocked if b.rule_id not in unchecked]:

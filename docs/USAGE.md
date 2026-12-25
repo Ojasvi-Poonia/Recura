@@ -154,9 +154,31 @@ salt, and a shadow database refuses to start under a different one, so a new sal
 database. Without a salt the public default is used and the server warns: fine for shadow
 mode, which treats no one, but anyone could recompute who is held out.
 
-A live test against a holdout is not in this repository. Recura never sends, so that test
-runs on a sender's own system. See [`ROADMAP.md`](ROADMAP.md), and
-[`POWER.md`](POWER.md) for how many customers it needs.
+## Measure your recovery against a holdout
+
+A sender that asks `POST /policy/check` before every recovery action can hold out a share of
+its customers and measure what its recovery adds (after 0.2.0; from source until the next
+release):
+
+```bash
+export RECURA_ASSIGNMENT_SALT='a private value'     # required: the public one is refused
+export RECURA_HOLDOUT_FRACTION=0.1                  # above 0, at most 0.5
+recura serve --gate-only                            # needs RECURA_SHADOW_DB
+recura lift --db "$RECURA_SHADOW_DB"
+```
+
+For a held-out customer, a recovery action the contract would allow is answered "held out"
+(rule `recura.holdout`) instead. A refusal stays the contract's refusal, a consent request
+is never held back, and notices you are required to send are not proposals to the check, so
+nothing stops them. Every check records the customer's arm and the salt's version, never
+the salt.
+
+`recura lift` compares how often each arm's episodes end with a payment recorded
+(`POST /records/episode-events`, kind `paid`). Customers count in the arm their first check
+recorded, the difference comes with a bootstrap interval over customers, and held-out
+customers who were contacted or allowed an action anyway are counted as contaminated, not
+dropped. An episode with no payment recorded counts as unpaid, so record payments before
+reading the result. [`POWER.md`](POWER.md) says how many customers a result needs.
 
 ## Contract check API
 

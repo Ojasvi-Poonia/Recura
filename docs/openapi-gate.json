@@ -590,6 +590,16 @@
             ],
             "title": "Held Until"
           },
+          "holdout": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HoldoutUsed"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "last_contact_at": {
             "anyOf": [
               {
@@ -661,6 +671,30 @@
           "at"
         ],
         "title": "HoldReleased",
+        "type": "object"
+      },
+      "HoldoutUsed": {
+        "description": "What a check recorded about the holdout. The salt itself is never written.",
+        "properties": {
+          "arm": {
+            "title": "Arm",
+            "type": "string"
+          },
+          "fraction": {
+            "title": "Fraction",
+            "type": "number"
+          },
+          "salt_version": {
+            "title": "Salt Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "arm",
+          "salt_version",
+          "fraction"
+        ],
+        "title": "HoldoutUsed",
         "type": "object"
       },
       "OptOutRecord": {
@@ -1162,7 +1196,7 @@
     },
     "/policy/check": {
       "post": {
-        "description": "May this action be taken? Answered by policy.yaml, never by a model.\n\nRecorded in the same database as shadow mode when RECURA_SHADOW_DB is set; the reply\nsays whether it was (`logged`), and counts contacts from that record as well as from\nwhat the caller reports. Nothing is executed.",
+        "description": "May this action be taken? Answered by policy.yaml, never by a model.\n\nRecorded in the same database as shadow mode when RECURA_SHADOW_DB is set; the reply\nsays whether it was (`logged`), and counts contacts from that record as well as from\nwhat the caller reports. With a measurement holdout configured, a held-out customer's\nallowed recovery action is answered \"held out\" (rule recura.holdout). Nothing is\nexecuted.",
         "operationId": "policy_check_policy_check_post",
         "parameters": [
           {

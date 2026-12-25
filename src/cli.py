@@ -8,6 +8,7 @@
     recura mcp
     recura receipts keygen | recura receipts sign --db URL
     recura verify --db URL [--public-key HEX]
+    recura lift --db URL [--since TIME]
     recura read-reply "I'll pay on Friday" --customer cus_1 --event pay_1
 
 Every command takes --json. Nothing here sends a message or moves money.
@@ -294,6 +295,25 @@ def cmd_read_reply(args: argparse.Namespace) -> int:
     return 0
 
 
+# -- lift -------------------------------------------------------------------------
+
+def cmd_lift(args: argparse.Namespace) -> int:
+    from dataclasses import asdict
+
+    from sqlalchemy import create_engine
+
+    from .lift import measure, render
+
+    url = args.db or os.getenv("RECURA_SHADOW_DB")
+    if not url:
+        print("recura: lift needs --db or RECURA_SHADOW_DB", file=sys.stderr)
+        return 2
+    since = _now(args.since) if args.since else None
+    lift = measure(create_engine(url, future=True), since)
+    _print(asdict(lift), args.json, render(lift))
+    return 0
+
+
 def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog="recura",
@@ -354,6 +374,11 @@ def parser() -> argparse.ArgumentParser:
                                  "(needs --at)")
     p.add_argument("--at", help="when the reply arrived (ISO time); default now")
     p.set_defaults(fn=cmd_read_reply)
+
+    p = add("lift", "Recovery lift against the sender's measurement holdout.")
+    p.add_argument("--db", help="database URL holding the check record (RECURA_SHADOW_DB)")
+    p.add_argument("--since", help="count checks from this time (ISO); default all")
+    p.set_defaults(fn=cmd_lift)
 
     rules = sub.add_parser("rules", help="The contract's rules.")
     rsub = rules.add_subparsers(dest="rules_command", required=True)
