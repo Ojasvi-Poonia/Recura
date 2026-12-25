@@ -1,4 +1,3 @@
-
 # PSP profiles
 
 The importer's own columns are `event_id`, `amount`, `failed_at` and `error_reason`. No
