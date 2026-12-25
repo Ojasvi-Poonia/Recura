@@ -18,13 +18,17 @@ contact:
   #     guarantor only between 08:00 hours and 19:00 hours." Calling or messaging
   #     excessively or outside those hours is a harsh practice (454Z(4) / 100Z(4)).
   #     Binds the lender; whether an automated nudge counts is not settled.
-  #   - RBI Fair Practices Code direction on recovery agents (August 2022) set the same
-  #     08:00-19:00 window. Not re-read since 2026-08-26; which text to cite in the
-  #     transition is open (CLAUDE.md section 6, finding 4).
+  #   - Until 31 December 2026 the text in force is the Responsible Business Conduct
+  #     Directions, 2025 (RBI/2025-26/170, 28 November 2025), para 445: banks and their
+  #     agents must not resort to "calling the borrower before 8:00 a.m. and after 7:00
+  #     p.m.". Those Directions repealed the earlier recovery-agent instructions, the
+  #     August 2022 circular among them (para 464), and the 2026 amendment deletes para
+  #     445 and puts 454Y(4) in its place from 1 January 2027 (its para 4(2)). Same
+  #     window either side of the date. Read 2026-12-26.
   # A payment-recovery nudge is causally a collections contact, so this bound governs.
   # TRAI's 09:00-21:00 promotional window is no longer cited: it was found only in
   # vendor docs, not on a TRAI page (CLAUDE.md section 6, finding 7). The 09:00 start is
-  # an hour inside RBI's 08:00 and is kept as merchant policy. Checked 2026-12-21.
+  # an hour inside RBI's 08:00 and is kept as merchant policy. Checked 2026-12-26.
   quiet_hours:
     start: "19:00"
     end: "09:00"
@@ -146,11 +150,21 @@ provenance:
       between 08:00 hours and 19:00 hours.
     issued: "2026-08-06"
     effective: "2027-01-01"
-    checked: "2026-12-21"
+    checked: "2026-12-26"
     binds: >-
       The lending bank, for its employees and recovery agents. NBFCs: RBI/2026-27/230,
       para 100Y(4). Whether an automated nudge is an "employee / recovery agent" contact
       is not settled; Recura's 09:00-19:00 sits inside the window either way.
+    # The text in force until the date above. Its paragraph is deleted on that date.
+    before_effective:
+      source: >-
+        Reserve Bank of India (Commercial Banks - Responsible Business Conduct)
+        Directions, 2025, RBI/2025-26/170
+      url: https://www.rbi.org.in/Scripts/NotificationUser.aspx?Id=13140&Mode=0
+      clause: para 445; deleted from 2027-01-01 by RBI/2026-27/223 para 4(2)
+      quote: calling the borrower before 8:00 a.m. and after 7:00 p.m.
+      issued: "2025-11-28"
+      checked: "2026-12-26"
   retry.pre_debit_notification_hours:
     kind: regulatory
     verified: true

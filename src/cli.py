@@ -124,11 +124,15 @@ def cmd_rules(args: argparse.Namespace) -> int:
         rows.append({"rule_id": rule_id, "kind": entry.get("kind"),
                      "verified": entry.get("verified"), "source": entry.get("source"),
                      "clause": entry.get("clause"), "effective": entry.get("effective"),
-                     "checked": entry.get("checked"), "todo": entry.get("todo")})
+                     "checked": entry.get("checked"), "todo": entry.get("todo"),
+                     "before_effective": entry.get("before_effective")})
     lines = [f"{len(rows)} rules in policy.yaml. {UNSTABLE}"]
     for r in rows:
         mark = {True: "cited", False: "to transcribe"}.get(r["verified"], "")
         lines.append(f"  {r['rule_id']:<46}{r['kind'] or '?':<12}{mark}")
+        if earlier := r["before_effective"]:
+            lines.append(f"    in force from {r['effective']}; until then "
+                         f"{earlier['clause'].split(';')[0]} of {earlier['source']}")
     _print(rows, args.json, "\n".join(lines))
     return 0
 
