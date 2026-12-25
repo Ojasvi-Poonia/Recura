@@ -126,6 +126,25 @@ episodes where the agent computed the expected value of every available action, 
 all negative, and did nothing. Section 5's ablation shows what happens without that
 restraint.
 
+### Which clauses actually bind
+
+`make eval` prints how often each clause of the contract bound an action, counting both
+blocks and modifications, because quiet hours *shifts* a schedule rather than refusing it.
+
+**13 of 20 clauses fire on the baseline cohort.** The other seven each carry a stated reason,
+printed in the same output:
+
+| Why it does not fire | Rules |
+|---|---|
+| **Backstop**: the decision layer already prevents the condition | `contact.require_consent`, `contact.require_registered_template`, `retry.forbidden_for_recoverability` |
+| **Headroom**: sized above this merchant's volume; binds in `make replay` | `merchant.daily_action_budget`, `merchant.daily_spend_cap_paise` |
+| **Arrives by webhook**, not by cohort replay | `episode.stop_on_late_authorisation` |
+| **Out of scope**: disputes cannot be created in test mode | `episode.stop_on_dispute` |
+
+Every one of the 20 has a test proving it blocks when its condition holds. The first version
+of this table found 12 of 20 not firing, four of them unreachable because the agent stopped
+episodes itself rather than letting the contract stop them.
+
 ---
 
 ## 4. Is the measurement itself sound?
