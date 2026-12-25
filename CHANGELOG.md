@@ -7,6 +7,8 @@ Every pull request that changes behaviour adds a line under **Unreleased**.
 
 ## Unreleased
 
+- The Claude Code plugin starts `recura[mcp]==0.2.0` from PyPI instead of a GitHub commit.
+
 ## 0.2.0
 
 The first release on PyPI: `pip install "recura[api,mcp]"`, or `uvx --from "recura[mcp]"

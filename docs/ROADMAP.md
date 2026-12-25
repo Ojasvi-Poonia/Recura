@@ -31,9 +31,9 @@ neutrality is the reason it exists.
 | Decision loop: triage, diagnose, decide, govern, learn | `src/agent.py` | Measured on a synthetic cohort only |
 | Policy contract, 24 rules, outside the model's reach | `policy.yaml`, `src/policy/` | Every rule has a test proving it blocks and a provenance entry; the benchmark runs a frozen 20-rule copy |
 | Operator records | `POST /records/*`, `src/policy/records.py` | Consent, opt-out, debit attempts and pre-debit notices; the stricter of record and caller wins |
-| `recura` command and package | `pip install` from GitHub, `src/cli.py` | `classify`, `check`, `rules status`, `audit`, `serve`; CI installs the wheel on three OSes. Not on PyPI yet |
-| Advisory MCP server | `recura mcp`, `src/mcp_server.py` | Takes proposals only; unknown facts answer `cannot_check`. Registry metadata ready; listing waits on PyPI release |
-| Claude Code plugin | `/plugin install recura --marketplace Ojasvi-Poonia/Recura`, `plugins/recura/` | The MCP server with `decode-payment-failure` and `check-before-contact` skills; `claude plugin validate --strict` in CI. Installs from GitHub until the PyPI release |
+| `recura` command and package | `pip install recura` (PyPI, v0.2.0), `src/cli.py` | `classify`, `check`, `rules status`, `audit`, `serve`; CI installs the wheel on three OSes; released by trusted publishing |
+| Advisory MCP server | `recura mcp`, `src/mcp_server.py` | Takes proposals only; unknown facts answer `cannot_check`. Registry metadata ready; the listing waits on the owner's registry sign-in |
+| Claude Code plugin | `/plugin install recura --marketplace Ojasvi-Poonia/Recura`, `plugins/recura/` | The MCP server with `decode-payment-failure` and `check-before-contact` skills; `claude plugin validate --strict` in CI. Starts `recura[mcp]==0.2.0` from PyPI |
 | Tamper-evident receipts | `recura receipts sign`, `recura verify` | Contract-check and shadow-ledger rows covered by per-customer (or episode/event) hash chains and Ed25519-signed roots |
 | Append-only ledger | `src/ledger/` | Database triggers on SQLite, PostgreSQL 16 and MySQL 8; a failed install stops start-up. CI refuses UPDATE/DELETE on operator-record tables on PostgreSQL and MySQL; no missing-privilege test yet |
 | Benchmark with holdout, A/A, placebo, ablations, sweep, replay | `make eval` and friends | Byte-identical across runs |
@@ -60,8 +60,8 @@ Stated plainly, because each one changes what the benchmark number means or who 
 the code.
 
 - **No real-world result.** Every lift figure in the README comes from a simulator.
-- **Not on PyPI.** `pip install` works from GitHub and gives the `recura` command; there is
-  no PyPI release yet. The service image is built from source (`Dockerfile`).
+- **No published image.** `pip install recura` gives the command, but the service image is
+  built from source (`Dockerfile`).
 - **The check still trusts the caller for four facts.** Payment, dispute, late
   authorisation and broken promise to pay have no record yet. Everything else is the
   stricter of the operator's records and the caller's report (`docs/DATA_HANDLING.md`).

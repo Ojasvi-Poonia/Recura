@@ -4,7 +4,7 @@
       "command": "uvx",
       "args": [
         "--from",
-        "recura[mcp] @ git+https://github.com/Ojasvi-Poonia/Recura@73ded67e06bd7285c1fdc87e742a3a67af9f8c56",
+        "recura[mcp]==0.2.0",
         "recura",
         "mcp"
       ]
