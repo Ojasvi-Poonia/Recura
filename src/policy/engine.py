@@ -535,8 +535,9 @@ def _quiet_hours(ctx: Ctx) -> RuleOutcome:
     """MODIFYING rule: shift the send forward rather than cancelling it.
 
     Window is 09:00-19:00 IST: inside RBI's 08:00-19:00 for recovery contact (2026
-    recovery directions, para 454Y(4) / 100Y(4), in force 1 January 2027; see
-    policy.yaml's provenance). Silent retries are exempt - they do not disturb anyone.
+    recovery directions, para 454Y(4) / 100Y(4), in force 1 January 2027, and before
+    that the 2025 Directions' para 445; see policy.yaml's provenance). Silent retries
+    are exempt - they do not disturb anyone.
     """
     if ctx.decision.action not in CONTACT_ACTIONS:
         return RuleOutcome()

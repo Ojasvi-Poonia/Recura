@@ -40,7 +40,8 @@ guidance by two hours every evening.**
 causally a collections contact, so the stricter regime governs. Being conservative
 here costs a little measured recovery and removes an entire category of objection.
 
-- RBI direction to REs on recovery agents (Aug 2022): no contact before 08:00 or after 19:00,
+- RBI direction to REs on recovery agents (Aug 2022, since consolidated into the 2025
+  Responsible Business Conduct Directions, para 445): no contact before 08:00 or after 19:00,
   and ultimate responsibility for outsourced agents rests with the regulated entity.
 - TRAI TCCCPR — promotional time-window restriction 09:00–21:00; transactional traffic
   is exempt *but the classification must be defensible*. We do not claim the exemption.
