@@ -828,8 +828,11 @@ def _with_records(proposal: ProposedAction, log: PolicyCheckLog | None,
     recorded_consent = records.consented_channels(who, now)
     consented = tuple(c for c in known.consented_channels if c in recorded_consent)
     recorded_out, recorded_out_at = records.opted_out(who, now)
-    out_at = max((t for t in (_aware(known.opted_out_at), recorded_out_at) if t is not None),
-                 default=None)
+    # An opt-out the caller reports without a time is of unknown age, the strictest
+    # reading: an older record must not date it and so let it expire.
+    out_at = (None if known.opted_out and known.opted_out_at is None else
+              max((t for t in (_aware(known.opted_out_at), recorded_out_at) if t is not None),
+                  default=None))
     on_event, on_sequence = records.attempts(who, proposal.event_id, proposal.mandate_id,
                                              proposal.sequence, now)
     caller_notice = _aware(known.pre_debit_notice_sent_at)

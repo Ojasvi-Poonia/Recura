@@ -54,6 +54,25 @@ and `--reserve-expires` (ISO time), given together, and `--reserve-revoked` if i
 debit that does not fit the block is refused. Naming a block never makes an answer looser,
 and a scheduled debit should be checked again before it runs.
 
+## Read a customer's reply
+
+After 0.2.0 (from source until the next release), `recura read-reply` reads one SMS or
+WhatsApp reply to a reminder:
+
+```bash
+recura read-reply "STOP. I'll pay on Friday" --customer cus_1 --event pay_1 \
+  --ref msg_881 --at 2026-12-23T10:00:00+05:30
+echo "I already paid" | recura read-reply - --customer cus_1 --event pay_1
+```
+
+"STOP" proposes an opt-out record and "I'll pay on Friday" a promise to pay, due at the end
+of that day, as bodies ready to post to `/records/opt-out` and `/records/episode-events`.
+"I already paid", "this is fraud", "wrong number", an undated promise, or anything said
+inside a negation ("I never said I'd pay") is flagged for review instead. The keywords are
+English and rules only: the command records nothing, sends nothing and calls no model, and
+every record it can propose only adds refusals. With `--ref` (the message's id) give `--at`
+(when it arrived), so a rerun proposes the same records and posting twice is harmless.
+
 ## Audit a failure export
 
 No integration and no keys. Point it at a gateway's export as exported:

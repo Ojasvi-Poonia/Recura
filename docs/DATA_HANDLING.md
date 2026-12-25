@@ -77,7 +77,7 @@ record said and names every field where the caller claimed more than the record 
 | `pre_debit_notice_sent_at` | Record only: `pre_debit_notices` for the proposal's `mandate_id`. A caller's claim can delay, never supply, a notice |
 | `merchant_actions_today`, `merchant_spend_today_paise`, `escalations_today` | The gate's own count of what it allowed that day |
 | `paid`, `disputed`, `late_authorised` | Record: `episode_events` for the same customer and event, dated at or before the time asked; either the record or the caller saying so is enough. A record proves these true, never false, so with no record the caller's report stands, and `recura check` and the MCP server answer "cannot check" |
-| `broken_promise_to_pay` | Record: the latest `promise_to_pay` for the customer and event, once its `due_at` (stored in UTC) has passed with no payment recorded at or before it; or the caller saying so. A newer promise replaces an older one; a payment after the due time does not unbreak it |
+| `broken_promise_to_pay` | Record: any `promise_to_pay` for the customer and event whose `due_at` (stored in UTC) has passed with no payment recorded at or before it; or the caller saying so. Once broken it stays broken: neither a newer promise nor a later payment unbreaks it |
 
 Without a database (`RECURA_SHADOW_DB` unset) there is no record, and the caller's report
 stands for every field. Shadow mode's own previews read the webhook, not these records.

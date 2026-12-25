@@ -197,10 +197,20 @@ def test_a_late_payment_does_not_unbreak_a_promise(log):
     assert facts.paid and facts.broken_promise_to_pay
 
 
-def test_a_newer_promise_replaces_a_broken_one(log):
+def test_a_newer_promise_does_not_unbreak_a_broken_one(log):
     event(log, "promise_to_pay", at=NOW - timedelta(days=3), due_at=NOW - timedelta(days=2))
     event(log, "promise_to_pay", at=NOW - timedelta(days=1), due_at=NOW + timedelta(days=1))
-    assert log.records.episode_facts(WHO, "pay_1", NOW).broken_promise_to_pay is False
+    assert log.records.episode_facts(WHO, "pay_1", NOW).broken_promise_to_pay is True
+
+
+def test_event_ids_that_look_like_times_compare_literally(log):
+    log.records.episode_event(EpisodeEventRecord(
+        customer_id=WHO, event_id="2026-12-20T10:00:00+05:30", kind="disputed",
+        at=NOW - timedelta(hours=1), ref="r_t"), NOW)
+    with pytest.raises(RecordRejected, match="different record"):
+        log.records.episode_event(EpisodeEventRecord(
+            customer_id=WHO, event_id="2026-12-20T04:30:00+00:00", kind="disputed",
+            at=NOW - timedelta(hours=1), ref="r_t"), NOW)
 
 
 def test_a_promise_is_not_broken_at_its_due_time_only_after_it(log):
