@@ -1,0 +1,8 @@
+# The source distribution must carry what setup.py's BuildWithData copies into the
+# wheel, so a wheel built from the sdist (as pip and distributions do) has its data.
+include policy.yaml
+recursive-include config *.yaml *.json
+include data/razorpay_error_reasons.csv data/stripe_decline_codes.csv
+recursive-include data/psp_codes *.csv
+recursive-include data/samples *.csv *.json
+global-exclude __pycache__ *.py[cod]

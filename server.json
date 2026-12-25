@@ -6,12 +6,12 @@
     "url": "https://github.com/Ojasvi-Poonia/Recura",
     "source": "github"
   },
-  "version": "0.2.0.dev0",
+  "version": "0.2.0",
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "recura",
-      "version": "0.2.0.dev0",
+      "version": "0.2.0",
       "runtimeHint": "uvx",
       "runtimeArguments": [
         {
