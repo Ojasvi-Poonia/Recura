@@ -61,6 +61,7 @@ recura classify --gateway stripe --code insufficient_funds
 recura check --action RETRY_NOW --source mandate --method upi --amount 49900
 recura rules status          # every rule, its kind and its citation
 recura audit charges.json --psp stripe
+recura read-reply "STOP. I'll pay on Friday" --customer cus_1 --event pay_1
 ```
 
 `recura check` takes the proposed action only, never facts about the customer. With
@@ -647,6 +648,12 @@ convention. No prompt injection can unlock a money action.
 **The LLM never writes customer copy.** TRAI requires DLT-registered templates; the
 model selects a template and fills its slots, and `verify_compliance()` refuses anything
 unregistered. Same trick as the policy gate, applied to language.
+
+**Customer replies are read, not acted on.** `recura read-reply` turns "STOP" or "I'll pay
+on Friday" into the opt-out or promise-to-pay record it supports, and sends "I already
+paid" or "this is fraud" to a person. Rules read first; a model (`--llm`) is asked only
+when they find nothing, and must quote the reply word for word. It records nothing: the
+operator posts what it agrees with, and every record it can propose only adds refusals.
 
 **The ledger is append-only at the database layer.** `UPDATE` and `DELETE` are refused
 by triggers, and that survives reconnection. The triggers install on SQLite,

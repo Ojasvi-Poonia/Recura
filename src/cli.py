@@ -8,6 +8,7 @@
     recura mcp
     recura receipts keygen | recura receipts sign --db URL
     recura verify --db URL [--public-key HEX]
+    recura read-reply "I'll pay on Friday" --customer cus_1 --event pay_1 [--llm]
 
 Every command takes --json. Nothing here sends a message or moves money.
 
@@ -264,6 +265,35 @@ def cmd_verify(args: argparse.Namespace) -> int:
     return 0 if result.ok else 5
 
 
+# -- read-reply -------------------------------------------------------------------
+
+def cmd_read_reply(args: argparse.Namespace) -> int:
+    from .replies import read_reply
+
+    provider = None
+    if args.llm:
+        from .decide.providers import resolve_provider
+        provider = resolve_provider()
+    try:
+        reading = read_reply(args.text, customer_id=args.customer, event_id=args.event,
+                             received_at=_now(args.at), ref=args.ref, provider=provider)
+    except ValueError as exc:
+        print(f"recura: {exc}", file=sys.stderr)
+        return 2
+    lines = [f"read by: {reading.source}"]
+    lines += [f"found {f.intent}: {f.evidence!r}" + (f" (due {f.due_at.isoformat()})"
+                                                     if f.due_at else "")
+              for f in reading.findings]
+    lines += [f"would record: POST {r.endpoint} {json.dumps(r.body)}"
+              for r in reading.proposed]
+    lines += [f"for a person: {note}" for note in reading.needs_person]
+    if not reading.findings:
+        lines.append("nothing to record; a person may still want to read it")
+    lines.append("Nothing was recorded or sent.")
+    _print(reading.model_dump(mode="json"), args.json, "\n".join(lines))
+    return 0
+
+
 def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog="recura",
@@ -315,6 +345,16 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--at", help="answer as of this time (ISO); default now")
     p.add_argument("--db", help="database URL holding operator records (RECURA_SHADOW_DB)")
     p.set_defaults(fn=cmd_check)
+
+    p = add("read-reply", "Read a customer's reply and propose records. Records nothing.")
+    p.add_argument("text", help="the reply, as the customer sent it")
+    p.add_argument("--customer", required=True)
+    p.add_argument("--event", required=True, help="the episode's event id")
+    p.add_argument("--ref", help="the message id; proposed records get refs built on it")
+    p.add_argument("--at", help="when the reply arrived (ISO time); default now")
+    p.add_argument("--llm", action="store_true",
+                   help="ask a model when the rules find nothing (needs an API key)")
+    p.set_defaults(fn=cmd_read_reply)
 
     rules = sub.add_parser("rules", help="The contract's rules.")
     rsub = rules.add_subparsers(dest="rules_command", required=True)

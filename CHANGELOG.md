@@ -8,6 +8,9 @@ Every pull request that changes behaviour adds a line under **Unreleased**.
 ## Unreleased
 
 - The Claude Code plugin starts `recura[mcp]==0.2.0` from PyPI instead of a GitHub commit.
+- `recura read-reply` reads a customer's reply to a reminder and proposes the opt-out or
+  promise-to-pay record it supports, or a hand-off to a person. It records and sends
+  nothing; a model is asked only with `--llm` and only when the rules find nothing.
 - `POST /records/episode-events` records a payment, dispute, late authorisation or promise
   to pay on an episode. A recorded payment, dispute or late authorisation, or a promise
   whose due time passed unpaid, refuses what its rule covers on the check, `recura check
