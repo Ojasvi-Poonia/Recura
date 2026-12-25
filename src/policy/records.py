@@ -29,8 +29,8 @@ less:
     paid, disputed,      either says so. A record can prove one of these true, never
     late authorised      false: with no record, the caller's report stands, and a surface
                          that takes no caller facts treats the fact as unknown
-    broken promise       either says so; on record, the latest promise on the episode,
-                         once its due time has passed with no payment recorded by then
+    broken promise       either says so; on record, any promise on the episode whose
+                         due time passed with no payment recorded by then
 
 docs/DATA_HANDLING.md lists every field's source.
 
@@ -221,13 +221,14 @@ def _read(value: str) -> datetime:
     return datetime.fromisoformat(value).astimezone(get_market().timezone)
 
 
-def _same(stored, sent) -> bool:
-    """Whether a stored column holds what was sent; times compare as instants."""
-    if isinstance(stored, str) and isinstance(sent, str) and "T" in stored and "T" in sent:
-        try:
-            return datetime.fromisoformat(stored) == datetime.fromisoformat(sent)
-        except ValueError:
-            pass
+_TIME_COLUMNS = frozenset({"at", "due_at"})
+
+
+def _same(column: str, stored, sent) -> bool:
+    """Whether a stored column holds what was sent. Time columns compare as instants;
+    everything else, ids included, compares literally."""
+    if column in _TIME_COLUMNS and isinstance(stored, str) and isinstance(sent, str):
+        return datetime.fromisoformat(stored) == datetime.fromisoformat(sent)
     return stored == sent
 
 
@@ -290,7 +291,7 @@ class OperatorRecords:
         if earlier["customer_id"] != record.customer_id:
             raise RecordRejected(f"ref {record.ref!r} already identifies another "
                                  f"customer's record in {table.name}")
-        if any(_same(earlier[k], v) is False for k, v in fact.items()):
+        if not all(_same(k, earlier[k], v) for k, v in fact.items()):
             raise RecordRejected(f"ref {record.ref!r} already identifies a different "
                                  f"record in {table.name}; give a new fact a new ref")
         return RecordStored(record_id=earlier["record_id"], already_recorded=True)
@@ -367,21 +368,18 @@ class OperatorRecords:
         """What the episode's records prove at `now`. Only events dated at or before
         `now` count (the clock-skew allowance is for writing, not for answering).
 
-        A promise is broken when the latest promise's due time has passed (strictly, as
-        in the agent) with no payment recorded at or before it. A later payment does not
-        unbreak it, though the payment then ends the episode. A newer promise replaces
-        an older one: the customer agreed a new window."""
+        A promise is broken once its due time has passed (strictly, as in the agent)
+        with no payment recorded at or before it, and it stays broken: neither a later
+        payment nor a newer promise unbreaks it, so no record can lift the refusal."""
         rows = [r for r in self._rows(episode_events, customer_id, now)
                 if r["event_id"] == event_id and r["at"] <= now]
         kinds = {r["kind"] for r in rows}
-        promises = [r for r in rows if r["kind"] == "promise_to_pay"]
-        broken = False
-        if promises:
-            # Compared as UTC instants: converting a far-future due time to the market's
-            # zone can overflow.
-            due = datetime.fromisoformat(promises[-1]["due_at"])
-            paid_by_due = any(r["kind"] == "paid" and r["at"] <= due for r in rows)
-            broken = now > due and not paid_by_due
+        paid_at = [r["at"] for r in rows if r["kind"] == "paid"]
+        # Due times compare as UTC instants: converting a far-future one to the market's
+        # zone can overflow.
+        dues = [datetime.fromisoformat(r["due_at"]) for r in rows
+                if r["kind"] == "promise_to_pay"]
+        broken = any(now > due and not any(at <= due for at in paid_at) for due in dues)
         return EpisodeFacts(paid="paid" in kinds, disputed="disputed" in kinds,
                             late_authorised="late_authorised" in kinds,
                             broken_promise_to_pay=broken)

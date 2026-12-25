@@ -268,3 +268,9 @@ def test_a_recorded_consent_reaches_the_check(client):
         "customer_id": WHO, "channel": "sms", "status": "given",
         "at": (NOW - timedelta(days=1)).isoformat()})
     assert client.post("/policy/check", json=ask, headers=AUTH).json()["allowed"]
+
+
+def test_an_undated_opt_out_from_the_caller_is_not_dated_by_an_older_record(log):
+    log.records.opt_out(OptOutRecord(customer_id=WHO, at=NOW - timedelta(days=100)), NOW)
+    undated = nudge(opted_out=True).model_copy(update={"purpose": "consent_request"})
+    assert "contact.reconsent_after_opt_out_days" in blocked(check(undated, NOW, log))
