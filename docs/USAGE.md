@@ -47,7 +47,7 @@ is the verdict:
 | 4 | Blocked |
 
 With `--db` it reads the operator's records: consent, opt-out, debit attempts and pre-debit
-notices.
+notices, and, after 0.2.0, payments, disputes, late authorisations and promises to pay.
 
 For a UPI Reserve Pay debit, name the block it draws on with `--reserve-remaining` (paise)
 and `--reserve-expires` (ISO time), given together, and `--reserve-revoked` if it applies. A
@@ -156,6 +156,7 @@ recura serve --gate-only
 | `POST /policy/holds/{check_id}/release` | Give back the slot of an allowed contact that will not be sent |
 | `GET /policy/customers/{id}/contacts` | One customer's contacts, each marked with any rule it broke |
 | `POST /records/consent`, `/records/opt-out`, `/records/debit-attempts`, `/records/pre-debit-notices` | Record a fact about a customer or mandate |
+| `POST /records/episode-events` | Record a payment, dispute, late authorisation or promise to pay on an episode (added after 0.2.0) |
 
 Every request needs `Authorization: Bearer $RECURA_API_KEY`. Request and response schemas are
 in [`openapi-gate.json`](openapi-gate.json), and the README has a worked request.
@@ -167,7 +168,8 @@ allowed with `send_at` moved to 09:00. An amount above the ceiling comes back wi
 **A caller can tighten an answer, never loosen it.** With a database set, contact counts,
 consent, opt-out, debit attempts and pre-debit notices are read from the record as well as
 the request, and the stricter of the two is used. A customer with no consent row has no
-consent. A caller that reports fewer contacts than the record holds is told so
+consent. A recorded payment, dispute, late authorisation or broken promise to pay counts even
+if the caller leaves it out. A caller that reports fewer contacts than the record holds is told so
 (`history.caller_under_reported`). Which facts still rest on the caller alone is listed in
 [`DATA_HANDLING.md`](DATA_HANDLING.md#where-each-fact-in-a-verdict-comes-from).
 

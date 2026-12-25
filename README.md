@@ -239,8 +239,9 @@ fire and what a different contract would cost. Parameter sources are in
 - **India only.** The 24 deterministic rules are written for Indian payments, and only INR
   amounts are decided on. `recura rules status` marks rules whose legal text has not yet been
   transcribed.
-- **Four facts still rest on the caller's word** in the HTTP check: paid, disputed, late
-  authorised, and a broken promise to pay.
+- **Four facts can be proven but not ruled out**: paid, disputed, late authorised, and a
+  broken promise to pay. With no record, the HTTP check takes the caller's word, and the
+  command and MCP server answer that they cannot check.
 - **Single tenant**: one contract and one cost file per deployment.
 
 [`RESULTS.md`](https://github.com/Ojasvi-Poonia/Recura/blob/main/RESULTS.md#9-where-this-breaks) works through nine failure cases.
