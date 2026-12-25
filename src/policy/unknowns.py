@@ -45,9 +45,10 @@ DISPUTED = "whether it is disputed"
 LATE_AUTH = "whether a late authorisation arrived"
 BROKEN_PROMISE = "whether a promise to pay was broken"
 
-# Facts no operator record covers yet. Every surface that takes no caller facts reports
-# the rules reading them as unchecked.
-NEVER_RECORDED = frozenset({PAID, DISPUTED, LATE_AUTH, BROKEN_PROMISE})
+# Facts a record can prove true but never false: a payment, dispute, late authorisation
+# or broken promise on record is known; with no record, the fact stays unknown.
+PROVEN_ONLY = {"paid": PAID, "disputed": DISPUTED, "late_authorised": LATE_AUTH,
+               "broken_promise_to_pay": BROKEN_PROMISE}
 
 
 def _acts(a: ActionType, _: dict) -> bool:
@@ -103,6 +104,20 @@ FACT_RULES: dict[str, tuple[str, Callable[[ActionType, dict], bool]]] = {
     "merchant.daily_spend_cap_paise": (COUNTERS, _acts),
     "escalation.max_per_day": (COUNTERS, _escalates),
 }
+
+
+_RULE_OF = {fact: rule_id for rule_id, (fact, _) in FACT_RULES.items()
+            if fact in PROVEN_ONLY.values()}
+
+
+def _enabled(policy: dict | None, rule_id: str) -> bool:
+    """Whether the contract switches a rule on. Each of these rules is named by its key."""
+    node = policy if policy is not None else load_policy()
+    for key in rule_id.split("."):
+        if not isinstance(node, dict):
+            return False
+        node = node.get(key)
+    return bool(node)
 
 
 class Unchecked(BaseModel):
@@ -224,6 +239,13 @@ def gate_check(proposal: GateProposal, now: datetime, log=None,
               "source_type": proposal.source_type, "purpose": proposal.purpose}
     known = recorded_facts(records_kept=log is not None, mandate_id=proposal.mandate_id,
                            sequence=proposal.sequence)
+    if log is not None:
+        # Only a fact the record proves true is known, and only while its rule is on:
+        # a proven fact must add a refusal, never stand in for a rule that is switched
+        # off (that would turn "cannot check" into "allowed").
+        proven = log.records.episode_facts(proposal.customer_id, proposal.event_id, now)
+        known |= {PROVEN_ONLY[name] for name in proven.proven()
+                  if _enabled(policy, _RULE_OF[PROVEN_ONLY[name]])}
     unchecked = unchecked_rules(proposal.action, params, known, policy)
     # Known before the check runs, so the record says what the caller is told: an
     # unanswerable question is refused, holds no slot and gets no send time.

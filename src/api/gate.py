@@ -45,6 +45,7 @@ from ..policy.check import (
 from ..policy.records import (
     ConsentRecord,
     DebitAttemptRecord,
+    EpisodeEventRecord,
     OptOutRecord,
     PreDebitNoticeRecord,
     RecordRejected,
@@ -191,6 +192,12 @@ def record_debit_attempt(record: DebitAttemptRecord, log: CheckLogDep) -> Record
 def record_pre_debit_notice(record: PreDebitNoticeRecord, log: CheckLogDep) -> RecordStored:
     """A pre-debit notice sent to the customer for a mandate."""
     return _write_record(log.records.pre_debit_notice, record)
+
+
+@router.post("/records/episode-events", response_model=RecordStored)
+def record_episode_event(record: EpisodeEventRecord, log: CheckLogDep) -> RecordStored:
+    """A payment, dispute, late authorisation or promise to pay on one episode."""
+    return _write_record(log.records.episode_event, record)
 
 
 @asynccontextmanager
