@@ -128,3 +128,15 @@ def test_importing_the_installed_name_reads_no_env_file(tmp_path):
     out = subprocess.run([sys.executable, str(tmp_path / "probe.py")], capture_output=True,
                          text=True, env=env, cwd=tmp_path, check=True).stdout
     assert out.strip() == "true"
+
+
+def test_rules_status_names_the_text_in_force_before_a_rule_takes_effect(capsys):
+    """The contact window's 2026 text starts on 1 January 2027; until then the 2025
+    Directions' para 445 holds the same window, and `rules status` says so."""
+    assert main(["rules", "status"]) == 0
+    out = capsys.readouterr().out
+    assert "in force from 2027-01-01; until then para 445 of" in out
+    assert main(["rules", "status", "--json"]) == 0
+    (row,) = [r for r in json.loads(capsys.readouterr().out)
+              if r["rule_id"] == "contact.quiet_hours"]
+    assert row["before_effective"]["clause"].startswith("para 445")

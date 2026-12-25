@@ -307,8 +307,11 @@ keeps today's contract.
    (454P / 100P); for NBFCs, written communication needs the lender's prior approval
    (100Y(8)). The duty binds the lender and is worded for an "employee / recovery agent":
    whether an automated nudge is covered is not settled, so never claim it is. Our
-   09:00–19:00 sits inside. The 2022 direction `policy.yaml` cites was not re-read on
-   2026-12-01: read it and the 2026 transitional text before choosing which to cite.
+   09:00–19:00 sits inside. Read 2026-12-26: until 31 December 2026 the text in force is
+   the Responsible Business Conduct Directions, 2025 (RBI/2025-26/170), para 445 (no
+   calls before 8 a.m. or after 7 p.m.), which repealed the 2022 circular (para 464); the
+   2026 amendment deletes para 445 from 1 January 2027 (its para 4(2)). `policy.yaml`
+   cites both, the earlier one under `before_effective`.
 5. **NPCI UPI Consolidated Circular v1.0 (18 September 2026).** AutoPay: at most one attempt
    and three retries per mandate per sequence number, executed outside peak hours, which the
    circular is read to define as 10:00–13:00 and 17:00–21:30. Press reports date the same
