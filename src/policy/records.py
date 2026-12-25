@@ -29,8 +29,8 @@ less:
     paid, disputed,      either says so. A record can prove one of these true, never
     late authorised      false: with no record, the caller's report stands, and a surface
                          that takes no caller facts treats the fact as unknown
-    broken promise       either says so; on record, a promise whose due time has passed
-                         with no payment recorded on the episode
+    broken promise       either says so; on record, the latest promise on the episode,
+                         once its due time has passed with no payment recorded by then
 
 docs/DATA_HANDLING.md lists every field's source.
 
@@ -221,6 +221,16 @@ def _read(value: str) -> datetime:
     return datetime.fromisoformat(value).astimezone(get_market().timezone)
 
 
+def _same(stored, sent) -> bool:
+    """Whether a stored column holds what was sent; times compare as instants."""
+    if isinstance(stored, str) and isinstance(sent, str) and "T" in stored and "T" in sent:
+        try:
+            return datetime.fromisoformat(stored) == datetime.fromisoformat(sent)
+        except ValueError:
+            pass
+    return stored == sent
+
+
 @dataclass
 class OperatorRecords:
     """The record tables in the contract check's database. Insert-only, by trigger,
@@ -250,21 +260,21 @@ class OperatorRecords:
         if at > now + MAX_CLOCK_SKEW:
             raise RecordRejected(
                 f"{at.isoformat()} is in the future; record a fact after it happens")
+        fact = {"customer_id": record.customer_id, **values, "at": _stored(at)}
         if record.ref:
             earlier = self._by_ref(table, record.ref)
             if earlier is not None:
-                return self._repeat(table, earlier, record)
+                return self._repeat(table, earlier, record, fact)
         record_id = uuid.uuid4().hex
         try:
-            row = {"record_id": record_id, "customer_id": record.customer_id,
-                   "ref": record.ref, "recorded_at": _stored(now),
-                   **{**values, "at": _stored(at)}}
+            row = {"record_id": record_id, "ref": record.ref, "recorded_at": _stored(now),
+                   **fact}
             with self.engine.begin() as conn:
                 conn.execute(table.insert().values(**row))
                 receipts.append(conn, table, row, record.customer_id, now)
         except IntegrityError as exc:
             if record.ref and (earlier := self._by_ref(table, record.ref)):
-                return self._repeat(table, earlier, record)
+                return self._repeat(table, earlier, record, fact)
             raise RecordRejected(str(exc.orig)) from exc
         return RecordStored(record_id=record_id, already_recorded=False)
 
@@ -274,10 +284,15 @@ class OperatorRecords:
         return dict(row) if row else None
 
     @staticmethod
-    def _repeat(table: Table, earlier: dict, record: _Record) -> RecordStored:
+    def _repeat(table: Table, earlier: dict, record: _Record, fact: dict) -> RecordStored:
+        """The same ref sent again. It must be the same fact, or the second fact would be
+        reported as recorded and silently dropped. A ref is unique within one table."""
         if earlier["customer_id"] != record.customer_id:
             raise RecordRejected(f"ref {record.ref!r} already identifies another "
                                  f"customer's record in {table.name}")
+        if any(_same(earlier[k], v) is False for k, v in fact.items()):
+            raise RecordRejected(f"ref {record.ref!r} already identifies a different "
+                                 f"record in {table.name}; give a new fact a new ref")
         return RecordStored(record_id=earlier["record_id"], already_recorded=True)
 
     def consent(self, record: ConsentRecord, now: datetime) -> RecordStored:
@@ -308,7 +323,8 @@ class OperatorRecords:
         with self.engine.begin() as conn:
             rows = conn.execute(select(table).where(table.c.customer_id == customer_id)
                                 ).mappings().all()
-        dated = [{**r, "at": _read(r["at"])} for r in rows]
+        # Compared again here: a case-insensitive collation would match "CustA" to "custa".
+        dated = [{**r, "at": _read(r["at"])} for r in rows if r["customer_id"] == customer_id]
         return sorted((r for r in dated if r["at"] <= now + MAX_CLOCK_SKEW),
                       key=lambda r: r["at"])
 
@@ -348,13 +364,25 @@ class OperatorRecords:
 
 
     def episode_facts(self, customer_id: str, event_id: str, now: datetime) -> EpisodeFacts:
+        """What the episode's records prove at `now`. Only events dated at or before
+        `now` count (the clock-skew allowance is for writing, not for answering).
+
+        A promise is broken when the latest promise's due time has passed (strictly, as
+        in the agent) with no payment recorded at or before it. A later payment does not
+        unbreak it, though the payment then ends the episode. A newer promise replaces
+        an older one: the customer agreed a new window."""
         rows = [r for r in self._rows(episode_events, customer_id, now)
-                if r["event_id"] == event_id]
+                if r["event_id"] == event_id and r["at"] <= now]
         kinds = {r["kind"] for r in rows}
-        paid = "paid" in kinds
-        broken = not paid and any(
-            r["kind"] == "promise_to_pay" and _read(r["due_at"]) <= now for r in rows)
-        return EpisodeFacts(paid=paid, disputed="disputed" in kinds,
+        promises = [r for r in rows if r["kind"] == "promise_to_pay"]
+        broken = False
+        if promises:
+            # Compared as UTC instants: converting a far-future due time to the market's
+            # zone can overflow.
+            due = datetime.fromisoformat(promises[-1]["due_at"])
+            paid_by_due = any(r["kind"] == "paid" and r["at"] <= due for r in rows)
+            broken = now > due and not paid_by_due
+        return EpisodeFacts(paid="paid" in kinds, disputed="disputed" in kinds,
                             late_authorised="late_authorised" in kinds,
                             broken_promise_to_pay=broken)
 

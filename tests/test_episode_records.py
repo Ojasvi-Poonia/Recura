@@ -6,7 +6,7 @@ only prove a fact true, so it can only add a refusal: with no record the fact is
 unknown, and a surface that takes no caller facts still answers "cannot check".
 """
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from pydantic import ValidationError
@@ -14,6 +14,7 @@ from sqlalchemy import create_engine, text
 
 from src.models import ActionType, Channel
 from src.policy.check import PolicyCheckLog, check, verify_receipts
+from src.policy.engine import load_policy
 from src.policy.records import ConsentRecord, EpisodeEventRecord, RecordRejected
 from src.policy.unknowns import GateProposal, gate_check
 from tests.test_operator_records import AUTH, NOW, WHO, client, nudge  # noqa: F401
@@ -151,3 +152,70 @@ def test_the_api_records_an_episode_event(client):  # noqa: F811
     first = client.post("/records/episode-events", json=body, headers=AUTH)
     again = client.post("/records/episode-events", json=body, headers=AUTH)
     assert first.status_code == 200 and again.json()["already_recorded"] is True
+
+
+# -- review findings ---------------------------------------------------------------------
+
+def test_a_ref_sent_again_with_a_different_fact_is_refused(log):
+    log.records.episode_event(EpisodeEventRecord(
+        customer_id=WHO, event_id="pay_1", kind="promise_to_pay", at=NOW - timedelta(hours=2),
+        due_at=NOW + timedelta(days=1), ref="r1"), NOW)
+    with pytest.raises(RecordRejected, match="different record"):
+        log.records.episode_event(EpisodeEventRecord(
+            customer_id=WHO, event_id="pay_1", kind="paid", at=NOW - timedelta(hours=1),
+            ref="r1"), NOW)
+    same = log.records.episode_event(EpisodeEventRecord(
+        customer_id=WHO, event_id="pay_1", kind="promise_to_pay",
+        at=(NOW - timedelta(hours=2)).astimezone(UTC), due_at=NOW + timedelta(days=1),
+        ref="r1"), NOW)
+    assert same.already_recorded
+
+
+def test_customer_ids_match_exactly(log):
+    log.records.episode_event(EpisodeEventRecord(
+        customer_id=WHO.upper(), event_id="pay_1", kind="paid", at=NOW - timedelta(hours=1)),
+        NOW)
+    assert log.records.episode_facts(WHO, "pay_1", NOW).paid is False
+
+
+def test_a_proven_fact_never_stands_in_for_a_rule_that_is_off(log):
+    policy = load_policy()
+    off = {**policy, "episode": {**policy["episode"], "stop_on_payment": False}}
+    event(log, "paid")
+    result = gate_check(GateProposal(
+        event_id="pay_1", customer_id=WHO, action=ActionType.NUDGE, amount_paise=49900,
+        episode_started_at=NOW - timedelta(days=1), channel=Channel.SMS,
+        template_id="tpl_funds_01"), NOW, log, off)
+    assert not result.allowed
+    assert "episode.stop_on_payment" in {u.rule_id for u in result.unchecked}
+
+
+def test_a_late_payment_does_not_unbreak_a_promise(log):
+    event(log, "promise_to_pay", at=NOW - timedelta(days=2), due_at=NOW - timedelta(hours=3))
+    event(log, "paid", at=NOW - timedelta(hours=1))
+    facts = log.records.episode_facts(WHO, "pay_1", NOW)
+    assert facts.paid and facts.broken_promise_to_pay
+
+
+def test_a_newer_promise_replaces_a_broken_one(log):
+    event(log, "promise_to_pay", at=NOW - timedelta(days=3), due_at=NOW - timedelta(days=2))
+    event(log, "promise_to_pay", at=NOW - timedelta(days=1), due_at=NOW + timedelta(days=1))
+    assert log.records.episode_facts(WHO, "pay_1", NOW).broken_promise_to_pay is False
+
+
+def test_a_promise_is_not_broken_at_its_due_time_only_after_it(log):
+    event(log, "promise_to_pay", at=NOW - timedelta(days=1), due_at=NOW)
+    assert log.records.episode_facts(WHO, "pay_1", NOW).broken_promise_to_pay is False
+    later = NOW + timedelta(seconds=1)
+    assert log.records.episode_facts(WHO, "pay_1", later).broken_promise_to_pay is True
+
+
+def test_an_event_inside_the_skew_window_is_not_yet_true(log):
+    event(log, "paid", at=NOW + timedelta(minutes=4))     # accepted: within clock skew
+    assert log.records.episode_facts(WHO, "pay_1", NOW).paid is False
+
+
+def test_a_far_future_due_time_does_not_break_the_check(log):
+    event(log, "promise_to_pay", at=NOW - timedelta(hours=1),
+          due_at=datetime(9999, 12, 31, 23, 59, 59, tzinfo=UTC))
+    assert check(nudge(), NOW, log).allowed

@@ -106,6 +106,20 @@ FACT_RULES: dict[str, tuple[str, Callable[[ActionType, dict], bool]]] = {
 }
 
 
+_RULE_OF = {fact: rule_id for rule_id, (fact, _) in FACT_RULES.items()
+            if fact in PROVEN_ONLY.values()}
+
+
+def _enabled(policy: dict | None, rule_id: str) -> bool:
+    """Whether the contract switches a rule on. Each of these rules is named by its key."""
+    node = policy if policy is not None else load_policy()
+    for key in rule_id.split("."):
+        if not isinstance(node, dict):
+            return False
+        node = node.get(key)
+    return bool(node)
+
+
 class Unchecked(BaseModel):
     rule_id: str
     needs: str
@@ -226,9 +240,12 @@ def gate_check(proposal: GateProposal, now: datetime, log=None,
     known = recorded_facts(records_kept=log is not None, mandate_id=proposal.mandate_id,
                            sequence=proposal.sequence)
     if log is not None:
-        # Only a fact the record proves true is known; it can only add a refusal.
+        # Only a fact the record proves true is known, and only while its rule is on:
+        # a proven fact must add a refusal, never stand in for a rule that is switched
+        # off (that would turn "cannot check" into "allowed").
         proven = log.records.episode_facts(proposal.customer_id, proposal.event_id, now)
-        known |= {PROVEN_ONLY[name] for name in proven.proven()}
+        known |= {PROVEN_ONLY[name] for name in proven.proven()
+                  if _enabled(policy, _RULE_OF[PROVEN_ONLY[name]])}
     unchecked = unchecked_rules(proposal.action, params, known, policy)
     # Known before the check runs, so the record says what the caller is told: an
     # unanswerable question is refused, holds no slot and gets no send time.

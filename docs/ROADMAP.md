@@ -63,7 +63,8 @@ the code.
 - **No published image.** `pip install recura` gives the command, but the service image is
   built from source (`Dockerfile`).
 - **Four facts can be proven but not ruled out.** A recorded payment, dispute, late
-  authorisation or broken promise to pay refuses the action; with no record, the
+  authorisation or broken promise to pay refuses what its rule covers (a broken promise
+  still allows escalating to a person); with no record, the
   caller's word stands, and `recura check` and the MCP server answer "cannot check".
   Answering "allowed" would need the operator to say its payment and dispute feeds are
   complete. Everything else is the stricter of the operator's records and the caller's
