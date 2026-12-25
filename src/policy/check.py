@@ -839,8 +839,9 @@ def _with_records(proposal: ProposedAction, log: PolicyCheckLog | None,
     notice = (None if recorded_notice is None
               else max(recorded_notice, caller_notice) if caller_notice else recorded_notice)
     actions, spend, escalations = gate_counts_today(log.checks_on_day_of(now), now)
+    episode = records.episode_facts(who, proposal.event_id, now)
 
-    looser = []
+    looser = [name for name in episode.proven() if not getattr(known, name)]
     if set(known.consented_channels) - set(recorded_consent):
         looser.append("consented_channels")
     if recorded_out and not known.opted_out:
@@ -861,7 +862,8 @@ def _with_records(proposal: ProposedAction, log: PolicyCheckLog | None,
         consented_channels=recorded_consent, opted_out=recorded_out,
         opted_out_at=recorded_out_at, attempts_made=on_event,
         attempts_this_mandate_cycle=on_sequence, pre_debit_notice_sent_at=recorded_notice,
-        gate_actions_today=actions, gate_spend_today_paise=spend,
+        paid=episode.paid, disputed=episode.disputed, late_authorised=episode.late_authorised,
+        broken_promise_to_pay=episode.broken_promise_to_pay, gate_actions_today=actions, gate_spend_today_paise=spend,
         gate_escalations_today=escalations, caller_looser_on=tuple(looser))
     merged = known.model_copy(update={
         "consented_channels": consented,
@@ -874,6 +876,7 @@ def _with_records(proposal: ProposedAction, log: PolicyCheckLog | None,
         "merchant_actions_today": max(known.merchant_actions_today, actions),
         "merchant_spend_today_paise": max(known.merchant_spend_today_paise, spend),
         "escalations_today": max(known.escalations_today, escalations),
+        **{name: True for name in episode.proven()},
     })
     return proposal.model_copy(update={"customer": merged}), used
 

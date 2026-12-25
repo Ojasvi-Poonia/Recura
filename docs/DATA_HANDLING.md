@@ -26,7 +26,7 @@ page has a bug.
 | `POST /webhooks/{gateway}` (shadow mode) | The gateway's signed webhook body | A normalised `RiskEvent`: event id, merchant id, customer id, source type, amount in paise, currency, time, the gateway's error object (code, description, source, step, reason, metadata), method, bank, attempt number. Plus the order, invoice, subscription and payment ids used to join a failure to the payment that later settles it, the delivery id for de-duplication, and the decision and verdict Recura reached |
 | `POST /policy/check` | A proposed action and the caller's reported customer state | The proposal as sent, the verdict, the rules that blocked it, and the history the answer was based on |
 | `POST /policy/contacts` | A contact the caller says it made | Customer id, event id, channel, template, time, and the caller's reference |
-| `POST /records/consent`, `/records/opt-out`, `/records/debit-attempts`, `/records/pre-debit-notices` | A fact the operator records about a customer | Customer id, the fact (channel and given or withdrawn; opt-out; event, mandate and sequence; mandate and sequence), its time, and the operator's reference |
+| `POST /records/consent`, `/records/opt-out`, `/records/debit-attempts`, `/records/pre-debit-notices`, `/records/episode-events` | A fact the operator records about a customer | Customer id, the fact (channel and given or withdrawn; opt-out; event, mandate and sequence; mandate and sequence; event and whether it was paid, disputed, late-authorised or promised, with the promise's due time), its time, and the operator's reference |
 | `make import`, `make audit` | A CSV or JSON export you point it at | Nothing in a database. `make audit` writes an HTML report under `reports/`, which is gitignored |
 
 What is **not** kept from a webhook: the payer's email, phone number, VPA, card details,
@@ -76,7 +76,8 @@ record said and names every field where the caller claimed more than the record 
 | `attempts_this_mandate_cycle` | Record: `debit_attempts` on the same `mandate_id` and `sequence`, when both are given |
 | `pre_debit_notice_sent_at` | Record only: `pre_debit_notices` for the proposal's `mandate_id`. A caller's claim can delay, never supply, a notice |
 | `merchant_actions_today`, `merchant_spend_today_paise`, `escalations_today` | The gate's own count of what it allowed that day |
-| `paid`, `disputed`, `late_authorised`, `broken_promise_to_pay` | Caller only. No record yet |
+| `paid`, `disputed`, `late_authorised` | Record: `episode_events` on the same event; either the record or the caller saying so is enough. A record proves these true, never false, so with no record the caller's report stands, and `recura check` and the MCP server answer "cannot check" |
+| `broken_promise_to_pay` | Record: a `promise_to_pay` in `episode_events` whose `due_at` has passed with no payment recorded on the event; or the caller saying so |
 
 Without a database (`RECURA_SHADOW_DB` unset) there is no record, and the caller's report
 stands for every field. Shadow mode's own previews read the webhook, not these records.

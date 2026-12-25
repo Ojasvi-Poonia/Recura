@@ -45,9 +45,10 @@ DISPUTED = "whether it is disputed"
 LATE_AUTH = "whether a late authorisation arrived"
 BROKEN_PROMISE = "whether a promise to pay was broken"
 
-# Facts no operator record covers yet. Every surface that takes no caller facts reports
-# the rules reading them as unchecked.
-NEVER_RECORDED = frozenset({PAID, DISPUTED, LATE_AUTH, BROKEN_PROMISE})
+# Facts a record can prove true but never false: a payment, dispute, late authorisation
+# or broken promise on record is known; with no record, the fact stays unknown.
+PROVEN_ONLY = {"paid": PAID, "disputed": DISPUTED, "late_authorised": LATE_AUTH,
+               "broken_promise_to_pay": BROKEN_PROMISE}
 
 
 def _acts(a: ActionType, _: dict) -> bool:
@@ -224,6 +225,10 @@ def gate_check(proposal: GateProposal, now: datetime, log=None,
               "source_type": proposal.source_type, "purpose": proposal.purpose}
     known = recorded_facts(records_kept=log is not None, mandate_id=proposal.mandate_id,
                            sequence=proposal.sequence)
+    if log is not None:
+        # Only a fact the record proves true is known; it can only add a refusal.
+        proven = log.records.episode_facts(proposal.customer_id, proposal.event_id, now)
+        known |= {PROVEN_ONLY[name] for name in proven.proven()}
     unchecked = unchecked_rules(proposal.action, params, known, policy)
     # Known before the check runs, so the record says what the caller is told: an
     # unanswerable question is refused, holds no slot and gets no send time.
