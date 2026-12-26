@@ -7,9 +7,8 @@ Every pull request that changes behaviour adds a line under **Unreleased**.
 
 ## Unreleased
 
-- Contribution policy: outside pull requests and commits made with AI tools are rejected,
-  and the description has to be in the contributor's own words. A template asks for this
-  and a check on the pull request enforces what a script can see.
+- Contribution guide and pull request template. A check on outside pull requests asks for
+  the template's ticked statement.
 - `recura audit` and `make import` explain failures in other currencies instead of
   rejecting them: diagnosis and triage only, with no advice, verdict or amount, because
   contact and retry rules are checked for India alone.
