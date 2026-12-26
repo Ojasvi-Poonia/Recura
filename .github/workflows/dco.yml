@@ -1,0 +1,35 @@
+name: DCO
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  dco:
+    name: DCO sign-off
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check Signed-off-by on every PR commit
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          fail=0
+          for commit in $(git rev-list "$BASE_SHA..$HEAD_SHA"); do
+            author_name=$(git show -s --format=%an "$commit")
+            author_email=$(git show -s --format=%ae "$commit")
+            message=$(git show -s --format=%B "$commit")
+            signoffs=$(printf '%s\n' "$message" | grep -i '^Signed-off-by:' || true)
+            if printf '%s\n' "$signoffs" | grep -qiF "$author_name" || printf '%s\n' "$signoffs" | grep -qiF "$author_email"; then
+              echo "OK $commit ($author_name <$author_email>)"
+            else
+              echo "::error::Commit $commit by $author_name <$author_email> has no Signed-off-by line matching its author. Amend with 'git commit --amend -s' or rebase with 'git rebase --signoff'."
+              fail=1
+            fi
+          done
+          exit "$fail"

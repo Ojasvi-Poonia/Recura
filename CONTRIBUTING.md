@@ -44,7 +44,7 @@ git commit -s -m "feat: ..."
 ```
 
 This adds `Signed-off-by: Your Name <you@example.com>`. Sign-off is required for
-contributions from v0.2.0 on. No CI check enforces it yet, so reviewers check it by hand;
+contributions from v0.2.0 on. A CI check (`DCO sign-off`) enforces it on every pull request commit;
 earlier commits were made by the maintainer without it.
 
 ## Transcribing codes and rules
