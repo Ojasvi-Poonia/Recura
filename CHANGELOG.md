@@ -7,6 +7,9 @@ Every pull request that changes behaviour adds a line under **Unreleased**.
 
 ## Unreleased
 
+- `recura mcp` without the `mcp` extra says what to install instead of printing a traceback.
+- The README's first `recura check` names a time, so it gives the answer the README shows
+  at any hour.
 - A measurement holdout for any sender: with `RECURA_HOLDOUT_FRACTION` and a private salt,
   the contract check answers "held out" for a share of customers and records each arm;
   `recura lift` reports the paid-rate difference by arm with a bootstrap interval and

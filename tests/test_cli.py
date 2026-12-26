@@ -7,9 +7,12 @@ the customer, so these tests pin the promise that matters: an unknown fact never
 
 import json
 import os
+import re
+import shlex
 import subprocess
 import sys
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import pytest
 from hypothesis import given, settings
@@ -140,3 +143,31 @@ def test_rules_status_names_the_text_in_force_before_a_rule_takes_effect(capsys)
     (row,) = [r for r in json.loads(capsys.readouterr().out)
               if r["rule_id"] == "contact.quiet_hours"]
     assert row["before_effective"]["clause"].startswith("para 445")
+
+
+@pytest.mark.parametrize("doc", ["README.md", "docs/USAGE.md"])
+def test_the_documented_check_answers_what_the_docs_say(capsys, doc):
+    text = Path(doc).read_text(encoding="utf-8").replace("\\\n", " ")
+    command = re.search(r"^recura (check --action RETRY_NOW .*)$", text, re.MULTILINE)[1]
+    argv = shlex.split(command, comments=True)
+    assert run(capsys, *argv)[0] == 3
+    argv[argv.index("--at") + 1] = argv[argv.index("--at") + 1].replace("14:00", "18:00")
+    code, out = run(capsys, *argv)
+    assert code == 4 and "peak_hours" in out
+
+
+def test_mcp_without_its_extra_says_what_to_install(monkeypatch, capsys):
+    monkeypatch.setitem(sys.modules, "mcp", None)
+    monkeypatch.delitem(sys.modules, "mcp.server", raising=False)
+    monkeypatch.delitem(sys.modules, "mcp.server.mcpserver", raising=False)
+    assert main(["mcp"]) == 2
+    assert "pip install 'recura[mcp]'" in capsys.readouterr().err
+
+
+def test_mcp_does_not_blame_its_extra_for_another_missing_module(monkeypatch):
+    def broken(db):
+        raise ModuleNotFoundError("No module named 'psycopg'", name="psycopg")
+
+    monkeypatch.setattr("src.mcp_server.serve", broken)
+    with pytest.raises(ModuleNotFoundError, match="psycopg"):
+        main(["mcp"])

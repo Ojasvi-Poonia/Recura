@@ -33,7 +33,8 @@ until 1.0.
 
 ```bash
 recura classify --gateway stripe --code insufficient_funds
-recura check --action RETRY_NOW --source mandate --method upi --amount 49900
+recura check --action RETRY_NOW --source mandate --method upi --amount 49900 \
+  --at 2027-01-04T14:00     # IST; leave --at out to ask about now
 recura rules status          # every rule, its kind and its citation
 ```
 
