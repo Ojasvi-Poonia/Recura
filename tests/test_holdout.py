@@ -12,6 +12,7 @@ from src.assignment import HOLDOUT, TREATMENT, AssignmentSalt, assign_arm
 from src.cli import main
 from src.holdout import HOLDOUT_RULE, Holdout, holdout_from_env
 from src.lift import measure, render
+from src.models import ActionType
 from src.policy.check import ConfirmedContact, PolicyCheckLog, check
 from src.policy.records import ConsentRecord, EpisodeEventRecord
 from tests.test_operator_records import AUTH, NOW, client, nudge  # noqa: F401
@@ -108,13 +109,37 @@ def test_a_consent_request_is_never_held_back(log):
     assert HOLDOUT_RULE not in {b.rule_id for b in with_holdout.blocked_by}
 
 
-def test_the_holdout_never_turns_a_refusal_into_an_allowance(log):
-    for i, who in enumerate(customers(HOLDOUT, 20) + customers(TREATMENT, 20)):
-        if i % 3:
-            consented(log, who)
-        plain = check(proposal(who, f"e{i}"), NOW, None)
-        held = check(proposal(who, f"e{i}"), NOW, None, holdout=HALF)
+@pytest.mark.parametrize("customer", [
+    {}, {"consented_channels": []}, {"opted_out": True}, {"paid": True},
+    {"disputed": True}, {"contacts_last_7d": 9}])
+def test_the_holdout_never_turns_a_refusal_into_an_allowance(customer):
+    outcomes = set()
+    for i, who in enumerate(customers(HOLDOUT, 10) + customers(TREATMENT, 10)):
+        plain = check(proposal(who, f"e{i}", **customer), NOW, None)
+        held = check(proposal(who, f"e{i}", **customer), NOW, None, holdout=HALF)
         assert plain.allowed or not held.allowed
+        assert plain.allowed or held.blocked_by == plain.blocked_by
+        outcomes.add(plain.allowed)
+    assert outcomes == ({True} if not customer else {False})
+
+
+def test_no_action_is_never_held_back(log):
+    (held,) = customers(HOLDOUT, 1)
+    nothing = proposal(held).model_copy(update={"action": ActionType.NO_ACTION})
+    assert HOLDOUT_RULE not in {b.rule_id for b in check(nothing, NOW, None,
+                                                         holdout=HALF).blocked_by}
+
+
+def test_an_unknown_fact_answers_cannot_check_before_the_holdout():
+    (held,) = customers(HOLDOUT, 1)
+    result = check(proposal(held), NOW, None, unchecked=("contact.require_consent",),
+                   holdout=HALF)
+    assert HOLDOUT_RULE not in {b.rule_id for b in result.blocked_by}
+
+
+def test_a_salt_version_may_not_carry_the_salt():
+    with pytest.raises(ValueError, match="must not contain"):
+        AssignmentSalt.of("s3cret-value", "v-s3cret-value")
 
 
 # -- the API ----------------------------------------------------------------------------
@@ -139,39 +164,87 @@ def test_a_holdout_without_a_record_stops_the_server(monkeypatch):
     monkeypatch.setenv("RECURA_ASSIGNMENT_SALT", SALT.value)
     with pytest.raises(ValueError, match="needs RECURA_SHADOW_DB"):
         gate.configured_holdout()
+    monkeypatch.setenv("RECURA_SHADOW_DB", "sqlite://")
+    with pytest.raises(ValueError, match="lasting database"):
+        gate.configured_holdout()
+
+
+def test_the_main_app_will_not_start_on_a_record_it_cannot_open(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    import src.api.main as api
+
+    monkeypatch.setenv("RECURA_SHADOW_DB", "not-a-database-url")
+    monkeypatch.setenv("RECURA_HOLDOUT_FRACTION", "0.5")
+    monkeypatch.setenv("RECURA_ASSIGNMENT_SALT", SALT.value)
+    api._check_log_for.cache_clear()
+    with pytest.raises(Exception), TestClient(api.app):
+        pass
+    api._check_log_for.cache_clear()
 
 
 # -- recura lift ------------------------------------------------------------------------
 
-def run_test(log, treated_paid: int, held_paid: int, n: int = 40) -> tuple[list, list]:
-    treated, held = customers(TREATMENT, n), customers(HOLDOUT, n)
+LATER = NOW + timedelta(days=30)          # every episode below has run its course
+
+
+def run_test(log, treated_paid: int, held_paid: int, n: int = 40,
+             at=NOW, holdout=HALF, start: int = 0) -> tuple[list, list]:
+    treated = customers(TREATMENT, n, start)
+    held = customers(HOLDOUT, n, start)
     for who in treated + held:
         consented(log, who)
-        check(proposal(who, f"pay_{who}"), NOW, log, holdout=HALF)
+        check(proposal(who, f"pay_{who}"), at, log, holdout=holdout)
     for who in treated[:treated_paid] + held[:held_paid]:
-        log.records.episode_event(EpisodeEventRecord(
-            customer_id=who, event_id=f"pay_{who}", kind="paid",
-            at=NOW + timedelta(hours=1)), NOW + timedelta(hours=2))
+        pay(log, who, at + timedelta(hours=1))
     return treated, held
+
+
+def pay(log, who, at):
+    log.records.episode_event(EpisodeEventRecord(
+        customer_id=who, event_id=f"pay_{who}", kind="paid", at=at), at)
 
 
 def test_lift_compares_paid_rates_by_arm(log):
     run_test(log, treated_paid=30, held_paid=10)
-    lift = measure(log.engine)
+    lift = measure(log.engine, LATER)
     arms = {a.arm: a for a in lift.arms}
-    assert (arms[TREATMENT].paid, arms[TREATMENT].episodes) == (30, 40)
-    assert (arms[HOLDOUT].paid, arms[HOLDOUT].episodes) == (10, 40)
+    assert (arms[TREATMENT].paid, arms[TREATMENT].customers) == (30, 40)
+    assert (arms[HOLDOUT].paid, arms[HOLDOUT].customers) == (10, 40)
     assert lift.difference_pp == 50.0
     assert lift.ci_low_pp > 0 and lift.contaminated == 0
-    assert measure(log.engine) == lift                       # seeded: same every time
-    assert "Lift +50.00 percentage points" in render(lift)
+    assert measure(log.engine, LATER) == lift                 # seeded: same every time
+    assert "Difference +50.00 percentage points" in render(lift)
+
+
+def test_an_episode_paid_before_enrolment_is_left_out(log):
+    (who,) = customers(TREATMENT, 1)
+    consented(log, who)
+    pay(log, who, NOW - timedelta(hours=1))
+    check(proposal(who, f"pay_{who}"), NOW, log, holdout=HALF)
+    lift = measure(log.engine, LATER)
+    assert lift.already_paid == 1 and all(a.customers == 0 for a in lift.arms)
+
+
+def test_an_episode_still_running_is_left_out(log):
+    run_test(log, treated_paid=1, held_paid=1, n=2)
+    lift = measure(log.engine, NOW + timedelta(days=3))
+    assert lift.still_running == 4 and all(a.customers == 0 for a in lift.arms)
+
+
+def test_only_a_customers_first_episode_counts(log):
+    (who,) = customers(TREATMENT, 1)
+    consented(log, who)
+    check(proposal(who, "first"), NOW, log, holdout=HALF)
+    check(proposal(who, "second"), NOW + timedelta(days=2), log, holdout=HALF)
+    assert {a.arm: a.customers for a in measure(log.engine, LATER).arms}[TREATMENT] == 1
 
 
 def test_lift_needs_enough_customers(log):
     run_test(log, treated_paid=3, held_paid=1, n=5)
-    lift = measure(log.engine)
+    lift = measure(log.engine, LATER)
     assert lift.difference_pp is None
-    assert "Too few customers" in render(lift)
+    assert "fewer than 30" in render(lift)
 
 
 def test_a_confirmed_contact_contaminates_a_held_out_customer(log):
@@ -179,44 +252,77 @@ def test_a_confirmed_contact_contaminates_a_held_out_customer(log):
     log.confirm(ConfirmedContact(
         customer_id=held[0], event_id=f"pay_{held[0]}", channel="sms",
         contacted_at=NOW + timedelta(minutes=5)), NOW + timedelta(minutes=10))
-    assert measure(log.engine).contaminated == 1
+    assert measure(log.engine, LATER).contaminated == 1
 
 
-def test_a_changed_split_is_reported_and_contaminates(log):
+def test_a_changed_split_stops_the_pooled_difference(log):
+    run_test(log, treated_paid=0, held_paid=0, n=40)
+    other = Holdout(fraction=0.1, salt=AssignmentSalt.of("another-salt"))
+    late = NOW + timedelta(days=40)
+    for i in range(400):
+        who = f"new_{i}"
+        consented(log, who)
+        check(proposal(who, f"pay_{who}"), late, log, holdout=other)
+        pay(log, who, late + timedelta(hours=1))
+    lift = measure(log.engine, late + timedelta(days=30))
+    assert lift.difference_pp is None and "split changed" in lift.not_reported_because
+    alone = measure(log.engine, late + timedelta(days=30), since=late)
+    assert alone.fractions == (0.1,) and alone.not_reported_because is None
+
+
+def test_since_keeps_each_customers_first_arm(log):
     (held,) = customers(HOLDOUT, 1)
     consented(log, held)
-    check(proposal(held), NOW, log, holdout=HALF)
+    check(proposal(held, "pay_a"), NOW, log, holdout=HALF)
     other = Holdout(fraction=0.1, salt=AssignmentSalt.of("another-salt"))
     if other.used(held).arm == HOLDOUT:                      # pragma: no cover
         pytest.skip("the second salt also holds this customer out")
-    check(proposal(held), NOW + timedelta(days=2), log, holdout=other)
-    lift = measure(log.engine)
-    assert lift.contaminated == 1 and len(lift.salt_versions) == 2
-    assert "The split changed" in render(lift)
+    check(proposal(held, "pay_a"), NOW + timedelta(days=2), log, holdout=other)
+    whole = measure(log.engine, LATER)
+    assert whole.contaminated == 1
+    assert {a.arm: a.customers for a in whole.arms}[HOLDOUT] == 1
+    later = measure(log.engine, LATER, since=NOW + timedelta(days=1))
+    assert all(a.customers == 0 for a in later.arms)         # enrolled before --since
 
 
 def test_checks_without_a_holdout_are_not_counted(log):
     (who,) = customers(TREATMENT, 1)
     consented(log, who)
     check(proposal(who), NOW, log)
-    assert all(a.customers == 0 for a in measure(log.engine).arms)
+    assert all(a.customers == 0 for a in measure(log.engine, LATER).arms)
 
 
-def test_since_drops_earlier_checks(log):
-    run_test(log, treated_paid=1, held_paid=1, n=2)
-    assert all(a.customers == 0
-               for a in measure(log.engine, since=NOW + timedelta(days=1)).arms)
+def test_ties_in_time_do_not_depend_on_row_order(tmp_path):
+    from sqlalchemy import event
+
+    url = f"sqlite:///{tmp_path / 'r.db'}"
+    run_test(PolicyCheckLog(create_engine(url, future=True)), 25, 10, n=35)
+    reversed_order = create_engine(url, future=True)
+    event.listen(reversed_order, "connect", lambda c, _: c.execute(
+        "PRAGMA reverse_unordered_selects = ON"))
+    assert measure(reversed_order, LATER) == measure(create_engine(url, future=True), LATER)
+
+
+def test_lift_reads_without_creating_anything(tmp_path):
+    from src.lift import NoRecord
+
+    with pytest.raises(NoRecord):
+        measure(create_engine(f"sqlite:///{tmp_path / 'empty.db'}", future=True), LATER)
 
 
 def test_the_cli_prints_the_lift(tmp_path, capsys):
     url = f"sqlite:///{tmp_path / 'r.db'}"
     log = PolicyCheckLog(create_engine(url, future=True))
     run_test(log, treated_paid=2, held_paid=1, n=3)
-    assert main(["lift", "--db", url, "--json"]) == 0
+    assert main(["lift", "--db", url, "--at", LATER.isoformat(), "--json"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert {a["arm"] for a in out["arms"]} == {TREATMENT, HOLDOUT}
 
 
-def test_the_cli_needs_a_database(capsys, monkeypatch):
+@pytest.mark.parametrize("extra", [[], ["--since", "yesterday"]])
+def test_the_cli_refuses_a_missing_record_or_a_bad_time(tmp_path, capsys, monkeypatch, extra):
     monkeypatch.delenv("RECURA_SHADOW_DB", raising=False)
-    assert main(["lift"]) == 2
+    url = f"sqlite:///{tmp_path / 'empty.db'}"
+    args = ["lift"] if not extra else ["lift", "--db", url, *extra]
+    assert main(args) == 2
+    assert main(["lift", "--db", url]) == 2

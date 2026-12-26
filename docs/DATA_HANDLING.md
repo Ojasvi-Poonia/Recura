@@ -51,7 +51,7 @@ One database, the URL in `RECURA_SHADOW_DB`. The tables, all insert-only:
 | `ledger_entries` | Each decision, its considered options, the verdict | `src/ledger/store.py` |
 | `shadow_assignments` | Each customer's arm and the salt version (never the salt) | `src/shadow.py` |
 | `shadow_episode_keys`, `shadow_stops`, `shadow_follow_ups`, `webhook_receipts` | Joins, settlements, scheduled looks, delivery ids | `src/shadow.py` |
-| `policy_checks`, `policy_contacts`, `policy_holds`, `policy_hold_releases` | The contract check's record; with a measurement holdout, each check's arm and salt version (never the salt) | `src/policy/check.py` |
+| `policy_checks`, `policy_contacts`, `policy_holds`, `policy_hold_releases` | The contract check's record; with a measurement holdout, each check's arm, salt version and held-out fraction (never the salt) | `src/policy/check.py` |
 | `consent_records`, `opt_out_records`, `debit_attempts`, `pre_debit_notices`, `episode_events` | Operator records the check reads | `src/policy/records.py` |
 | `receipts`, `receipt_roots` | Hash chains over contract-check records and all shadow ledger rows, plus the operator's signed roots. Hashes only: no customer id, amount or decision | `src/ledger/receipts.py` |
 

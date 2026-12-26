@@ -306,14 +306,18 @@ def cmd_lift(args: argparse.Namespace) -> int:
 
     from sqlalchemy import create_engine
 
-    from .lift import measure, render
+    from .lift import NoRecord, measure, render
 
     url = args.db or os.getenv("RECURA_SHADOW_DB")
     if not url:
         print("recura: lift needs --db or RECURA_SHADOW_DB", file=sys.stderr)
         return 2
-    since = _now(args.since) if args.since else None
-    lift = measure(create_engine(url, future=True), since)
+    try:
+        since = _now(args.since) if args.since else None
+        lift = measure(create_engine(url, future=True), _now(args.at), since)
+    except (ValueError, NoRecord) as exc:
+        print(f"recura: {exc}", file=sys.stderr)
+        return 2
     _print(asdict(lift), args.json, render(lift))
     return 0
 
@@ -381,7 +385,9 @@ def parser() -> argparse.ArgumentParser:
 
     p = add("lift", "Recovery lift against the sender's measurement holdout.")
     p.add_argument("--db", help="database URL holding the check record (RECURA_SHADOW_DB)")
-    p.add_argument("--since", help="count checks from this time (ISO); default all")
+    p.add_argument("--since", help="count customers first enrolled at or after this time "
+                                   "(ISO); arms and contamination still use all history")
+    p.add_argument("--at", help="read the record as of this time (ISO); default now")
     p.set_defaults(fn=cmd_lift)
 
     rules = sub.add_parser("rules", help="The contract's rules.")

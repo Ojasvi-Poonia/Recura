@@ -67,6 +67,12 @@ def holds_back(used: HoldoutUsed | None) -> bool:
     return used is not None and used.arm == HOLDOUT
 
 
+def is_recovery(purpose: str | None, action: str | None) -> bool:
+    """A request to act on a customer's recovery: not a consent request, not NO_ACTION.
+    The holdout applies to these only, and `recura lift` counts these only."""
+    return (purpose or "recovery") == "recovery" and action != "NO_ACTION"
+
+
 def holdout_from_env(environ: Mapping[str, str] | None = None) -> Holdout | None:
     """The configured holdout, or None when it is off. A bad setting fails loudly."""
     env = os.environ if environ is None else environ

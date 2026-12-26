@@ -83,7 +83,14 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
 from ..act.costs import direct_cost_paise
-from ..holdout import HOLDOUT_REASON, HOLDOUT_RULE, Holdout, HoldoutUsed, holds_back
+from ..holdout import (
+    HOLDOUT_REASON,
+    HOLDOUT_RULE,
+    Holdout,
+    HoldoutUsed,
+    holds_back,
+    is_recovery,
+)
 from ..ledger import receipts
 from ..ledger.store import make_append_only
 from ..market import get_market
@@ -953,17 +960,18 @@ def _answer(proposal: ProposedAction, now: datetime, log: PolicyCheckLog | None,
             policy: dict | None, unchecked: tuple[str, ...] = (),
             holdout: Holdout | None = None) -> CheckResult:
     verdict, history = _verdict(proposal, log, now, policy)
-    if holdout is not None:
-        arm = holdout.used(proposal.customer_id)
-        history = history.model_copy(update={"holdout": arm})
-        # Only an allowance becomes "held out": a refusal stays the contract's refusal,
-        # and a consent request is never held back.
-        if verdict.allowed and proposal.purpose == "recovery" and holds_back(arm):
-            verdict = _held_out(verdict)
     # A refusal that rests only on rules whose facts nobody recorded is no finding either:
     # record what the caller is told, "cannot check", not a breach nobody established.
     if unchecked and not [b for b in verdict.rules_blocked if b.rule_id not in unchecked]:
         verdict = _cannot_check(verdict, unchecked)
+    if holdout is not None:
+        arm = holdout.used(proposal.customer_id)
+        history = history.model_copy(update={"holdout": arm})
+        # Only an allowance becomes "held out": a refusal stays the contract's refusal,
+        # and a consent request or NO_ACTION is never held back.
+        if (verdict.allowed and holds_back(arm)
+                and is_recovery(proposal.purpose, proposal.action.value)):
+            verdict = _held_out(verdict)
     # A new send time is only offered for an action that may be sent at all. Returning
     # one beside "blocked" reads as "try again at nine", which is not what was decided.
     shifted = (verdict.modified_params or {}).get("scheduled_at") if verdict.allowed else None

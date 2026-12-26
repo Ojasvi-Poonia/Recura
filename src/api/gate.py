@@ -112,9 +112,12 @@ def configured_holdout() -> Holdout | None:
     """The sender's measurement holdout (src/holdout.py), or None when it is off. It needs
     the record, which is where each customer's arm is written for `recura lift`."""
     holdout = holdout_from_env()
-    if holdout is not None and not os.getenv(SHADOW_DB_ENV):
-        raise ValueError(f"{FRACTION_ENV} needs {SHADOW_DB_ENV}: a holdout whose arms are "
-                         "not recorded cannot be measured")
+    if holdout is None:
+        return None
+    url = (os.getenv(SHADOW_DB_ENV) or "").strip()
+    if not url or url in ("sqlite://", "sqlite:///:memory:"):
+        raise ValueError(f"{FRACTION_ENV} needs {SHADOW_DB_ENV} set to a lasting database: "
+                         "a holdout whose arms are not kept cannot be measured")
     return holdout
 
 

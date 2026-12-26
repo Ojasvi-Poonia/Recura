@@ -90,6 +90,10 @@ class AssignmentSalt:
             return cls(value, DEFAULT_SALT_VERSION)
         if version == DEFAULT_SALT_VERSION:
             raise ValueError(f"{DEFAULT_SALT_VERSION} names the public default salt only")
+        # The version is written beside every arm, so it must not be the salt itself.
+        if version is not None and value in version:
+            raise ValueError("the salt version is stored and shown: it must not contain "
+                             "the salt")
         return cls(value, version or fingerprint(value))
 
     def __repr__(self) -> str:
