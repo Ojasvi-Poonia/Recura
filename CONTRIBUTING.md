@@ -4,6 +4,26 @@ Thanks for helping. Recura is a decision and compliance layer for failed payment
 never sends a message and never moves money, and every contribution has to keep that
 promise. Please read [CLAUDE.md](CLAUDE.md) for the design rules before a large change.
 
+## Your own work
+
+Every contribution from outside the project has to be the contributor's own work, written
+without AI tools. This covers the code, the commit messages, the pull request description
+and your replies in review.
+
+- **Pull requests and commits made with AI are rejected.** That includes work you edited
+  after a tool generated it.
+- **Write the pull request in your own words.** Say what you changed, why, and how you
+  tested it. A short, plain description is better than a polished one, and nobody will mind
+  imperfect English.
+- **Be ready to explain any line.** The maintainer may ask about your approach before
+  merging.
+
+The pull request template asks you to confirm this. An automatic check fails when the
+statement isn't ticked, or when a commit, branch or description carries an AI tool's
+attribution. The check can't tell who wrote a change, so the maintainer makes the final
+decision, and a mistake can be put right by replying on the pull request. The policy applies
+to pull requests opened from 27 December 2026.
+
 ## Setting up
 
 ```bash

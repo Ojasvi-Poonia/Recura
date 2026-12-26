@@ -1,0 +1,10 @@
+# The workflows pin each action to a full commit, so updates arrive as one reviewed pull request.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

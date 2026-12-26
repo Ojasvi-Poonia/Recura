@@ -1,0 +1,26 @@
+name: contribution policy
+
+# pull_request_target runs this file and the script from main, so a pull request can't
+# change its own check. That is safe only while no code from the pull request is checked
+# out or run here, and the token can only read. tests/test_pr_policy.py holds both.
+on:
+  pull_request_target:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  policy:
+    name: contribution policy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Check the statement and AI attribution
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/pr_policy.py
