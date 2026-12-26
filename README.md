@@ -53,12 +53,14 @@ output is byte-identical across runs.
 ```bash
 pip install recura
 recura classify --gateway stripe --code insufficient_funds
-recura check --action RETRY_NOW --source mandate --method upi --amount 49900   # paise
+recura check --action RETRY_NOW --source mandate --method upi --amount 49900 \
+  --at 2027-01-04T14:00    # amount in paise, time in IST
 ```
 
 The first command explains the code. The second answers `CANNOT CHECK`, because nobody has
 recorded whether this customer has paid, opted out or been notified. A missing fact is
-never treated as permission.
+never treated as permission. Change `14:00` to `18:00` and it answers `BLOCKED`, naming the
+rule on UPI AutoPay's peak hours. Without `--at` it answers for the time you run it.
 
 **Reproduce the benchmark.** From a clone:
 
@@ -136,7 +138,7 @@ curl -s localhost:8000/policy/check -H "Authorization: Bearer $RECURA_API_KEY" \
   -H "content-type: application/json" -d '{
     "event_id": "pay_1", "customer_id": "cust_1", "action": "NUDGE", "channel": "sms",
     "template_id": "tpl_funds_01", "amount_paise": 249900,
-    "episode_started_at": "2026-12-20T10:00:00+05:30",
+    "episode_started_at": "'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'",
     "failure_reason": "insufficient_funds",
     "customer": {"consented_channels": ["sms"], "contacts_last_7d": 3}}'
 ```

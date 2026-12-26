@@ -175,13 +175,16 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
 
 def cmd_mcp(args: argparse.Namespace) -> int:
+    from .mcp_server import serve
+
     try:
-        from .mcp_server import serve
-    except ImportError as exc:
-        print(f"recura mcp needs the mcp extra: pip install 'recura[mcp]' ({exc})",
-              file=sys.stderr)
+        serve(db=args.db or os.getenv("RECURA_SHADOW_DB"))
+    except ModuleNotFoundError as exc:
+        # serve() imports the SDK when it starts. Only its absence is the extra's fault.
+        if (exc.name or "").split(".")[0] != "mcp":
+            raise
+        print("recura mcp needs the mcp extra: pip install 'recura[mcp]'", file=sys.stderr)
         return 2
-    serve(db=args.db or os.getenv("RECURA_SHADOW_DB"))
     return 0
 
 
