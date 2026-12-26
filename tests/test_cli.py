@@ -145,7 +145,12 @@ def test_rules_status_names_the_text_in_force_before_a_rule_takes_effect(capsys)
     assert row["before_effective"]["clause"].startswith("para 445")
 
 
-@pytest.mark.parametrize("doc", ["README.md", "docs/USAGE.md"])
+@pytest.mark.parametrize("doc", [
+    "README.md",
+    pytest.param("docs/USAGE.md", marks=pytest.mark.skipif(
+        bool(os.getenv("RECURA_BENCH_IMAGE_BUILD")),
+        reason="docs are not in the benchmark image's build context")),
+])
 def test_the_documented_check_answers_what_the_docs_say(capsys, doc):
     text = Path(doc).read_text(encoding="utf-8").replace("\\\n", " ")
     command = re.search(r"^recura (check --action RETRY_NOW .*)$", text, re.MULTILINE)[1]
