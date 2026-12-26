@@ -25,13 +25,13 @@ from __future__ import annotations
 
 import argparse
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
 from html import escape
 from pathlib import Path
 
-from ..ingest.import_file import ImportError_, coverage_report, load_events
+from ..ingest.import_file import ImportError_, OtherCurrency, coverage_report, load_events
 from ..market import Market, get_market
 from ..models import Recoverability, RiskEvent
 from ..taxonomy.mapping import classify
@@ -76,6 +76,7 @@ class AuditReport:
     actions: tuple[Bucket, ...]
     blocked_rules: tuple[Bucket, ...]
     no_consent_events: int
+    other_currency: tuple[OtherCurrency, ...] = ()
 
 
 def buckets(pairs: Iterable[tuple[str, int]]) -> tuple[Bucket, ...]:
@@ -110,13 +111,15 @@ def _proposed_actions(events: list[RiskEvent]) -> tuple[list[tuple[str, int]],
 
 
 def build_audit(events: list[RiskEvent], *, source_name: str, rows_read: int,
-                rejected: tuple[str, ...], skipped: int = 0) -> AuditReport:
-    if not events:
+                rejected: tuple[str, ...], skipped: int = 0,
+                other_currency: tuple[OtherCurrency, ...] = ()) -> AuditReport:
+    if not events and not other_currency:
         raise ImportError_("nothing usable was imported, so there is nothing to audit")
 
     triage = [(e, classify(e.razorpay_error, e.source_type)) for e in events]
     coverage = coverage_report(events)
-    actions, blocked = _proposed_actions(events)
+    # Only the market's own events reach the decision engine and the contract.
+    actions, blocked = _proposed_actions(events) if events else ([], [])
 
     return AuditReport(
         source_name=source_name,
@@ -138,6 +141,7 @@ def build_audit(events: list[RiskEvent], *, source_name: str, rows_read: int,
         actions=buckets(actions),
         blocked_rules=buckets(blocked),
         no_consent_events=sum(1 for e in events if not e.customer_history.consented_channels),
+        other_currency=other_currency,
     )
 
 
@@ -210,6 +214,14 @@ def _tiles(report: AuditReport, market: Market) -> str:
     return f'<div class="tiles">{cells}</div>'
 
 
+def _rejected(report: AuditReport) -> str:
+    shown = report.rejected[:MAX_ROWS_SHOWN]
+    items = "".join(f"<li><code>{escape(msg)}</code></li>" for msg in shown)
+    more = len(report.rejected) - len(shown)
+    tail = f'<p class="muted">… and {more:,} more.</p>' if more > 0 else ""
+    return f"<p>Rows that could not be read:</p><ul>{items}</ul>{tail}"
+
+
 def _data_quality(report: AuditReport) -> str:
     _, recognised = _share(report.recognised_codes, report.events)
     parts = [
@@ -232,49 +244,81 @@ def _data_quality(report: AuditReport) -> str:
                         for reason, count in report.unmapped)
         parts.append(f"<p>Codes not recognised (top {MAX_ROWS_SHOWN}):</p><ul>{items}</ul>")
     if report.rejected:
-        shown = report.rejected[:MAX_ROWS_SHOWN]
-        items = "".join(f"<li><code>{escape(msg)}</code></li>" for msg in shown)
-        more = len(report.rejected) - len(shown)
-        tail = f'<p class="muted">… and {more:,} more.</p>' if more > 0 else ""
-        parts.append(f"<p>Rows that could not be read:</p><ul>{items}</ul>{tail}")
+        parts.append(_rejected(report))
     return "".join(parts)
+
+
+def _other_currencies(report: AuditReport, market: Market) -> str:
+    """Counts only. No amount, action or verdict: nobody has checked those countries' rules."""
+    def reason(o: OtherCurrency) -> str:
+        return (o.reason or "no failure code") + ("" if o.recognised or not o.reason
+                                                  else " (not recognised)")
+
+    counts = Counter((o.currency, o.failure_class.value, o.recoverability.value, reason(o))
+                     for o in report.other_currency)
+    rows = "".join(
+        f"<tr><td>{escape(currency)}</td><td><code>{escape(cls)}</code></td>"
+        f"<td><code>{escape(triage)}</code></td><td><code>{escape(why)}</code></td>"
+        f'<td class="n">{n:,}</td></tr>'
+        for (currency, cls, triage, why), n in sorted(
+            counts.items(), key=lambda kv: (-kv[1], kv[0])))
+    return ("<h2>Payments in other currencies: explained, not decided</h2>"
+            "<p>A gateway's failure code means the same thing in any country, so these are "
+            "explained. When a customer may be contacted or a payment retried differs by "
+            f"country, and Recura has checked those rules for {escape(market.name)} only, so "
+            "these carry no advice and no verdict, and their amounts are left out of every "
+            "total.</p>"
+            '<div class="scroll"><table><thead><tr><th>Currency</th><th>Diagnosis</th>'
+            '<th>Triage</th><th>Failure reason</th><th class="n">Events</th></tr></thead>'
+            f"<tbody>{rows}</tbody></table></div>")
 
 
 def render_html(report: AuditReport, market: Market) -> str:
     total = report.at_risk_minor
     title = f"Recovery audit: {report.source_name}"
+    rules = f"{market.name} market rules · " if report.events else ""
     body = [
         f"<h1>{escape(title)}</h1>",
-        (f'<p class="muted">{report.rows_read:,} rows read · {escape(market.name)} market '
-        "rules · nothing was sent and no payment was moved</p>"),
-        _tiles(report, market),
-        "<h2>1. Is it recoverable at all?</h2>",
-        ("<p>Triage comes before diagnosis. Only the first row is worth chasing a "
-        "customer for.</p>"),
-        _bucket_table(report.recoverability, total, market, "Triage", RECOVERABILITY_NOTES),
-        "<h2>2. Failures caused by your own integration</h2>",
-        ("<p>These fail before the customer does anything wrong. Each one is a bug to "
-        "fix, and fixing it prevents every future occurrence.</p>"),
-        _bucket_table(report.merchant_bugs, total, market, "Failure code"),
-        "<h2>3. What went wrong</h2>",
-        _bucket_table(report.failure_classes, total, market, "Diagnosis"),
-        "<h2>4. What the agent would do first</h2>",
-        ("<p>The first decision for each event, after the policy contract has had its "
-        f"say. <code>{BLOCKED_LABEL}</code> means the arithmetic favoured an action "
-        "and the contract refused it.</p>"),
-        _bucket_table(report.actions, total, market, "First action"),
-        "<h2>5. What the policy contract refused</h2>",
-        _bucket_table(report.blocked_rules, total, market, "Rule"),
-        "<h2>6. How much of this export we understood</h2>",
-        _data_quality(report),
-        "<h2>What this report cannot tell you</h2>",
-        ('<div class="note"><p>This is a triage of your export, not a forecast of '
-        "recovered revenue. The export has no outcomes, so the proposed actions start "
-        "from priors learned on a synthetic benchmark, not on your customers. They show "
-        "the decision path and not a tuned recommendation.</p><p>Measuring what recovery "
-        "actually adds needs a randomised holdout: a share of events left untreated, "
-        "compared against the rest.</p></div>"),
+        (f'<p class="muted">{report.rows_read:,} rows read · {escape(rules)}'
+        "nothing was sent and no payment was moved</p>"),
     ]
+    if report.events:
+        body += [
+            _tiles(report, market),
+            "<h2>1. Is it recoverable at all?</h2>",
+            ("<p>Triage comes before diagnosis. Only the first row is worth chasing a "
+            "customer for.</p>"),
+            _bucket_table(report.recoverability, total, market, "Triage", RECOVERABILITY_NOTES),
+            "<h2>2. Failures caused by your own integration</h2>",
+            ("<p>These fail before the customer does anything wrong. Each one is a bug to "
+            "fix, and fixing it prevents every future occurrence.</p>"),
+            _bucket_table(report.merchant_bugs, total, market, "Failure code"),
+            "<h2>3. What went wrong</h2>",
+            _bucket_table(report.failure_classes, total, market, "Diagnosis"),
+            "<h2>4. What the agent would do first</h2>",
+            ("<p>The first decision for each event, after the policy contract has had its "
+            f"say. <code>{BLOCKED_LABEL}</code> means the arithmetic favoured an action "
+            "and the contract refused it.</p>"),
+            _bucket_table(report.actions, total, market, "First action"),
+            "<h2>5. What the policy contract refused</h2>",
+            _bucket_table(report.blocked_rules, total, market, "Rule"),
+            "<h2>6. How much of this export we understood</h2>",
+            _data_quality(report),
+        ]
+    if report.other_currency:
+        body.append(_other_currencies(report, market))
+    if not report.events and report.rejected:
+        body.append(_rejected(report))
+    if report.events:
+        body += [
+            "<h2>What this report cannot tell you</h2>",
+            ('<div class="note"><p>This is a triage of your export, not a forecast of '
+            "recovered revenue. The export has no outcomes, so the proposed actions start "
+            "from priors learned on a synthetic benchmark, not on your customers. They show "
+            "the decision path and not a tuned recommendation.</p><p>Measuring what recovery "
+            "actually adds needs a randomised holdout: a share of events left untreated, "
+            "compared against the rest.</p></div>"),
+        ]
     return ("<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">"
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
             f"<title>{escape(title)}</title><style>{CSS}</style></head>"
@@ -284,10 +328,10 @@ def render_html(report: AuditReport, market: Market) -> str:
 def write_audit(source: Path, out: Path, *, psp: str | None = None, major: bool = False,
                 merchant_id: str = "imported") -> AuditReport:
     """Read an export, write its report to `out`, and return the figures behind it."""
-    events, rejected, skipped = load_events(source, merchant_id, major, psp)
+    events, rejected, skipped, other = load_events(source, merchant_id, major, psp)
     report = build_audit(events, source_name=source.name,
-                         rows_read=len(events) + len(rejected) + skipped,
-                         rejected=rejected, skipped=skipped)
+                         rows_read=len(events) + len(rejected) + skipped + len(other),
+                         rejected=rejected, skipped=skipped, other_currency=other)
     try:
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(render_html(report, get_market()), encoding="utf-8")
@@ -313,7 +357,9 @@ def main(argv: list[str] | None = None) -> None:
                              merchant_id=args.merchant_id)
     except ImportError_ as exc:
         sys.exit(str(exc))
-    print(f"audited {report.events:,} events ({len(report.rejected):,} rows rejected) → {out}")
+    other = len(report.other_currency)
+    print(f"audited {report.events:,} events ({len(report.rejected):,} rows rejected"
+          + (f", {other:,} in other currencies explained only" if other else "") + f") → {out}")
 
 
 if __name__ == "__main__":

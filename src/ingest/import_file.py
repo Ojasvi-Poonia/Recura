@@ -51,7 +51,9 @@ from ..models import (
     Channel,
     CustomerHistory,
     ErrorObject,
+    FailureClass,
     MerchantContext,
+    Recoverability,
     RiskEvent,
 )
 from ..taxonomy.mapping import MAPPING, classify
@@ -137,14 +139,71 @@ def _error_code(row: dict, reason: str | None) -> str | None:
     return translated_from if translated_from != reason else None
 
 
-def to_risk_event(row: dict, merchant_id: str, amounts_are_major: bool) -> RiskEvent:
+def _error(row: dict) -> ErrorObject | None:
+    reason = (row.get("error_reason") or row.get("error_code") or "").strip() or None
+    if not reason:
+        return None
+    return ErrorObject(
+        reason=reason,
+        code=_error_code(row, reason),
+        source=(row.get("error_source") or None),
+        step=(row.get("error_step") or None),
+        description=(row.get("error_description") or None),
+    )
+
+
+def _source_type(row: dict) -> str:
+    source = (row.get("source_type") or "payment").strip().lower()
+    return source if source in SOURCE_TYPES else "payment"
+
+
+def _currency(row: dict) -> str:
+    return str(row.get("currency") or get_market().currency.code).strip().upper()
+
+
+def _require(row: dict) -> None:
     missing = [c for c in REQUIRED if not str(row.get(c) or "").strip()]
     if missing:
         raise ImportError_(f"row {row.get('event_id', '?')} is missing: {missing}")
 
+
+class OtherCurrency(NamedTuple):
+    """A failure outside the configured market: what went wrong, and nothing more.
+
+    A gateway's code means the same thing in any country, so the failure can be explained.
+    Whether to retry or contact the customer depends on that country's rules, which nobody
+    has checked, so this carries no amount, no advice and no verdict.
+    """
+    event_id: str
+    currency: str
+    reason: str | None
+    recognised: bool
+    failure_class: FailureClass
+    recoverability: Recoverability
+
+
+def diagnose_only(row: dict) -> OtherCurrency:
+    _require(row)
+    error = _error(row)
+    reason = error.reason if error else None
+    mapping = classify(error, _source_type(row))
+    return OtherCurrency(str(row["event_id"]).strip(), _currency(row), reason,
+                         reason in MAPPING, mapping.failure_class, mapping.recoverability)
+
+
+def _is_other_currency(row: dict) -> bool:
+    """A readable currency code that is not the market's. Anything else is a bad row."""
+    code = _currency(row)
+    return (code != get_market().currency.code
+            and len(code) == 3 and code.isascii() and code.isalpha())
+
+
+def to_risk_event(row: dict, merchant_id: str, amounts_are_major: bool) -> RiskEvent:
+    _require(row)
+
     market = get_market()
 
-    declared = (row.get("currency") or market.currency.code).strip().upper()
+    declared = _currency(row)
     if declared != market.currency.code:
         raise ImportError_(
             f"row {row.get('event_id', '?')} is in {declared}, but this deployment is "
@@ -169,28 +228,16 @@ def to_risk_event(row: dict, merchant_id: str, amounts_are_major: bool) -> RiskE
             f"whole number of {market.currency.code} minor units")
     minor = int(scaled)
 
-    reason = (row.get("error_reason") or row.get("error_code") or "").strip() or None
-    code = _error_code(row, reason)
-    source = (row.get("source_type") or "payment").strip().lower()
-    if source not in SOURCE_TYPES:
-        source = "payment"
-
     return RiskEvent(
         event_id=str(row["event_id"]).strip(),
         merchant_id=merchant_id,
         customer_id=str(row.get("customer_id") or f"anon_{row['event_id']}").strip(),
-        source_type=source,
+        source_type=_source_type(row),
         amount_paise=minor,
         currency=declared,
         observed_at=_parse_time(row["failed_at"]),
         due_at=_parse_time(row["due_at"]) if str(row.get("due_at") or "").strip() else None,
-        razorpay_error=ErrorObject(
-            reason=reason,
-            code=code,
-            source=(row.get("error_source") or None),
-            step=(row.get("error_step") or None),
-            description=(row.get("error_description") or None),
-        ) if reason else None,
+        razorpay_error=_error(row),
         method=(row.get("method") or "").strip().lower() or None,
         bank=(row.get("bank") or "").strip().upper() or None,
         attempt_number=max(1, _int(row, "attempt_number", 1)),
@@ -213,6 +260,7 @@ class Loaded(NamedTuple):
     events: list[RiskEvent]
     rejected: tuple[str, ...]   # rows we could not read, each with a reason
     skipped: int                # rows the PSP profile says were never failures
+    other_currency: tuple[OtherCurrency, ...]   # explained, never decided on
 
 
 def _profile(psp: str | None, amounts_are_major: bool) -> tuple[PspProfile | None, bool]:
@@ -240,6 +288,7 @@ def load_events(path: Path, merchant_id: str, amounts_are_major: bool,
     profile, major = _profile(psp, amounts_are_major)
     events: list[RiskEvent] = []
     rejected: list[str] = []
+    other: list[OtherCurrency] = []
     skipped = 0
     for row in read_rows(path):
         if profile is not None:
@@ -248,12 +297,15 @@ def load_events(path: Path, merchant_id: str, amounts_are_major: bool,
                 continue
             row = translate(row, profile)
         try:
-            events.append(to_risk_event(row, merchant_id, major))
+            if _is_other_currency(row):
+                other.append(diagnose_only(row))
+            else:
+                events.append(to_risk_event(row, merchant_id, major))
         except ImportError_ as exc:
             rejected.append(str(exc))
         except Exception as exc:
             rejected.append(f"row {row.get('event_id', '?')}: {type(exc).__name__}: {exc}")
-    return Loaded(events, tuple(rejected), skipped)
+    return Loaded(events, tuple(rejected), skipped, tuple(other))
 
 
 def coverage_report(events: list[RiskEvent]) -> dict:
@@ -294,11 +346,11 @@ def main() -> None:
 
     market = get_market()
     try:
-        events, errors, skipped = load_events(Path(args.file), args.merchant_id,
-                                              args.major, args.psp)
+        events, errors, skipped, other = load_events(Path(args.file), args.merchant_id,
+                                                     args.major, args.psp)
     except ImportError_ as exc:
         sys.exit(str(exc))
-    rows_read = len(events) + len(errors) + skipped
+    rows_read = len(events) + len(errors) + skipped + len(other)
     if not rows_read:
         sys.exit("file contained no rows")
 
@@ -314,7 +366,15 @@ def main() -> None:
             print(f"      {e}")
         if len(errors) > 5:
             print(f"      … and {len(errors) - 5} more")
+    if other:
+        print(f"  other currencies       {len(other):,}  explained only: contact and retry "
+              f"rules are checked for {market.name} alone")
+        for (currency, cls), n in sorted(
+                Counter((o.currency, o.failure_class.value) for o in other).items()):
+            print(f"      {currency}  {cls:<20} {n:,}")
     if not events:
+        if other:
+            return
         sys.exit("\nnothing usable was imported")
 
     cov = coverage_report(events)

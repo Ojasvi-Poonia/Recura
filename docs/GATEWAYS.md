@@ -38,8 +38,9 @@ PhonePe's tables carry the NPCI UPI codes merchants actually see.
 
 **One market.** Every gateway is read, but only payments in the verified market's
 currency (INR) are decided on. A webhook for a payment in another currency is answered
-`ignored` with a note saying why, and an export row in one is rejected with the same
-reason, because the contact rules for that country have not been checked.
+`ignored` with a note saying why. An export row in one is explained, since a code means the
+same thing in any country, but gets no advice and no verdict, because the contact rules for
+that country have not been checked.
 
 ## Receiving webhooks
 

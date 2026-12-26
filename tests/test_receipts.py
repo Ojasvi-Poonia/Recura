@@ -84,8 +84,9 @@ def test_a_row_inserted_without_a_receipt_is_found(log):
 
 
 def test_a_rewritten_receipt_breaks_the_chain(log):
-    untriggered(log, "UPDATE receipts SET row_hash = replace(row_hash, substr(row_hash, 1, 1), "
-                     "'0') WHERE seq = 2")
+    # Always a different first digit: the ids are random, so a hash can already start with 0.
+    untriggered(log, "UPDATE receipts SET row_hash = CASE substr(row_hash, 1, 1) "
+                     "WHEN '0' THEN '1' ELSE '0' END || substr(row_hash, 2) WHERE seq = 2")
     assert not verify_receipts(log).ok
 
 
