@@ -1,5 +1,6 @@
 """The `recura` command.
 
+    recura demo
     recura classify --gateway razorpay --code BAD_REQUEST_ERROR --reason insufficient_funds
     recura check --action NUDGE --channel sms --template tpl_funds_01 --amount 49900 ...
     recura rules status
@@ -135,6 +136,54 @@ def cmd_rules(args: argparse.Namespace) -> int:
             lines.append(f"    in force from {r['effective']}; until then "
                          f"{earlier['clause'].split(';')[0]} of {earlier['source']}")
     _print(rows, args.json, "\n".join(lines))
+    return 0
+
+
+# -- demo -------------------------------------------------------------------------
+
+def cmd_demo(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    from .ingest.audit_report import BLOCKED_LABEL, write_audit
+    from .ingest.import_file import ImportError_
+    from .market import get_market
+    from .models import Recoverability
+    from .resources import data_path
+
+    out = Path(args.out).resolve()
+    if out.exists() and not args.force:
+        print(f"recura: {out} already exists; use --force to replace it, or --out",
+              file=sys.stderr)
+        return 2
+    try:
+        report = write_audit(data_path("data", "samples", "example_failures.csv"), out,
+                             major=True)
+    except ImportError_ as exc:
+        print(f"recura: {exc}", file=sys.stderr)
+        return 2
+
+    def count(buckets, label) -> int:
+        return sum(b.events for b in buckets if b.label == label)
+
+    data = {"sample_failures": report.events, "at_risk_paise": report.at_risk_minor,
+            "customer_recoverable": count(report.recoverability,
+                                          Recoverability.CUSTOMER_RECOVERABLE.value),
+            "integration_bugs": count(report.recoverability,
+                                      Recoverability.MERCHANT_CONFIG.value),
+            "blocked_by_policy": count(report.actions, BLOCKED_LABEL),
+            "unrecognised_codes": report.unrecognised_codes, "report": str(out)}
+    _print(data, args.json, "\n".join((
+        (f"Audited {report.events} made-up failed payments, "
+         f"{get_market().money(report.at_risk_minor)} at risk:"),
+        f"  {data['customer_recoverable']:>3}  the customer can fix",
+        (f"  {data['integration_bugs']:>3}  the merchant's own integration bugs; "
+         "no customer should hear about them"),
+        f"  {data['blocked_by_policy']:>3}  first steps the contract refused",
+        f"  {data['unrecognised_codes']:>3}  codes not recognised, and not guessed",
+        "",
+        f"Open the report: {out.as_uri()}",
+        "Your own export:  recura audit charges.json --psp stripe",
+        "Nothing was sent and no payment was moved.")))
     return 0
 
 
@@ -337,6 +386,11 @@ def parser() -> argparse.ArgumentParser:
         p = sub.add_parser(name, help=help_, description=f"{help_} {UNSTABLE}")
         p.add_argument("--json", action="store_true", help="print JSON")
         return p
+
+    p = add("demo", "Audit a bundled sample of made-up failures and write the report.")
+    p.add_argument("--out", default="recura_demo.html", help="where to write the HTML")
+    p.add_argument("--force", action="store_true", help="replace the file if it exists")
+    p.set_defaults(fn=cmd_demo)
 
     p = add("classify", "Explain a gateway's failure code.")
     p.add_argument("--gateway", default="razorpay", help="razorpay, stripe, cashfree, ...")

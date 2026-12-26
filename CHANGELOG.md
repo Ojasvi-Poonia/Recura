@@ -7,6 +7,8 @@ Every pull request that changes behaviour adds a line under **Unreleased**.
 
 ## Unreleased
 
+- `recura demo` audits a bundled sample of made-up failures and writes the report, so the
+  audit can be seen without an export.
 - `recura mcp` without the `mcp` extra says what to install instead of printing a traceback.
 - The README's first `recura check` names a time, so it gives the answer the README shows
   at any hour.
