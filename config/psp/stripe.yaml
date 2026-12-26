@@ -14,7 +14,7 @@
 #
 # LIMITS, stated rather than discovered:
 #   - This deployment ships one verified market, India (config/markets.yaml). A charge
-#     in any other currency is rejected row by row with a message saying so.
+#     in any other currency is explained but never decided on.
 #   - Stripe's reference does not say which Charge field carries the issuer decline
 #     code. `columns.error_reason` therefore tries each plausible field in order, and
 #     anything it cannot translate is counted as unrecognised, never guessed.

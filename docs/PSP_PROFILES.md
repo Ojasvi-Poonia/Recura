@@ -20,7 +20,8 @@ make import FILE=payments.json PSP=razorpay DECIDE=1
 Limits of the Stripe profile, all of which the output reports rather than hides:
 
 - **India only.** This deployment ships one verified market (`config/markets.yaml`). A
-  charge in another currency is rejected row by row, with the reason.
+  charge in another currency is explained (diagnosis and triage) but gets no advice and no
+  verdict, and its amount is left out of every total.
 - **Card declines only.** Stripe's table of local-payment-method decline codes is not mapped.
 - **The decline-code field is tried, not assumed.** Stripe's Charge reference does not say
   which field carries the issuer's decline code, so the profile looks in `decline_code`,

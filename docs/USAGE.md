@@ -95,6 +95,11 @@ recoverable from the customer at all, which failures are your own integration bu
 agent would do first, what the contract would refuse, and how much of the file the taxonomy
 understood. It is a triage, not a forecast.
 
+After 0.2.0, failures in a currency other than INR are explained too: what went wrong and
+whether the customer can fix it. They get no advice and no verdict, because Recura has
+checked contact and retry rules for India only, and their amounts are left out of every
+total. In 0.2.0 those rows are rejected.
+
 Proposed actions here and in shadow mode start from priors learned on the synthetic cohort,
 capped at twenty pseudo-observations ([`src/decide/priors.py`](../src/decide/priors.py)).
 They show the decision path and are not tuned to your customers. The benchmark never reads

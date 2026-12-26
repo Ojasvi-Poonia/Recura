@@ -101,7 +101,7 @@ def test_checkout_payment_list_imports_declines_and_skips_captures(tmp_path):
     captured = {**declined, "id": "pay_2", "status": "Captured", "approved": True,
                 "response_code": "10000"}
 
-    events, rejected, skipped = load_events(write_json(tmp_path, [declined, captured]),
+    events, rejected, skipped, _ = load_events(write_json(tmp_path, [declined, captured]),
                                             "m", False, psp="checkout")
 
     assert (rejected, skipped) == ((), 1)
@@ -131,7 +131,7 @@ def test_every_published_stripe_decline_code_has_a_translation():
 
 
 def test_stripe_charge_becomes_a_risk_event_without_renaming_anything(tmp_path):
-    events, rejected, skipped = load_events(write_json(tmp_path, [charge()]), "m",
+    events, rejected, skipped, _ = load_events(write_json(tmp_path, [charge()]), "m",
                                             False, psp="stripe")
 
     assert (rejected, skipped) == ((), 0)
@@ -147,7 +147,7 @@ def test_stripe_charge_becomes_a_risk_event_without_renaming_anything(tmp_path):
 def test_the_gateways_own_code_is_kept_beside_the_translation(tmp_path):
     rows = [charge(outcome={"reason": "expired_card"})]
 
-    events, _, _ = load_events(write_json(tmp_path, rows), "m", False, psp="stripe")
+    events, _, _, _ = load_events(write_json(tmp_path, rows), "m", False, psp="stripe")
 
     assert events[0].razorpay_error.reason == "card_expired"
     assert events[0].razorpay_error.code == "expired_card"
@@ -156,7 +156,7 @@ def test_the_gateways_own_code_is_kept_beside_the_translation(tmp_path):
 def test_successful_charges_are_skipped_and_counted(tmp_path):
     rows = [charge(), charge(id="ch_2", status="succeeded"), charge(id="ch_3", status="pending")]
 
-    events, rejected, skipped = load_events(write_json(tmp_path, rows), "m", False,
+    events, rejected, skipped, _ = load_events(write_json(tmp_path, rows), "m", False,
                                             psp="stripe")
 
     assert [e.event_id for e in events] == ["ch_1"]
@@ -174,7 +174,7 @@ def test_an_export_with_no_status_column_is_not_emptied_by_the_status_filter():
 def test_an_untranslated_code_passes_through_and_is_counted_not_guessed(tmp_path):
     rows = [charge(outcome={"reason": "a_code_stripe_adds_next_year"})]
 
-    events, _, _ = load_events(write_json(tmp_path, rows), "m", False, psp="stripe")
+    events, _, _, _ = load_events(write_json(tmp_path, rows), "m", False, psp="stripe")
     coverage = coverage_report(events)
 
     assert coverage["unmapped"] == {"a_code_stripe_adds_next_year": 1}
@@ -184,7 +184,7 @@ def test_an_untranslated_code_passes_through_and_is_counted_not_guessed(tmp_path
 def test_a_radar_block_is_never_retried(tmp_path):
     rows = [charge(outcome={"reason": "highest_risk_level", "type": "blocked"})]
 
-    events, _, _ = load_events(write_json(tmp_path, rows), "m", False, psp="stripe")
+    events, _, _, _ = load_events(write_json(tmp_path, rows), "m", False, psp="stripe")
 
     assert classify(events[0].razorpay_error).failure_class is FailureClass.RISK_DECLINE
 
@@ -192,7 +192,7 @@ def test_a_radar_block_is_never_retried(tmp_path):
 def test_a_test_card_in_the_export_never_becomes_customer_contact(tmp_path):
     rows = [charge(outcome={"reason": "testmode_decline"})]
 
-    events, _, _ = load_events(write_json(tmp_path, rows), "m", False, psp="stripe")
+    events, _, _, _ = load_events(write_json(tmp_path, rows), "m", False, psp="stripe")
 
     assert (classify(events[0].razorpay_error).recoverability
             is Recoverability.MERCHANT_CONFIG)
@@ -201,7 +201,7 @@ def test_a_test_card_in_the_export_never_becomes_customer_contact(tmp_path):
 def test_falls_back_to_failure_code_when_no_decline_code_is_present(tmp_path):
     rows = [charge(outcome={"reason": None}, failure_code="processing_error")]
 
-    events, _, _ = load_events(write_json(tmp_path, rows), "m", False, psp="stripe")
+    events, _, _, _ = load_events(write_json(tmp_path, rows), "m", False, psp="stripe")
 
     assert events[0].razorpay_error.reason == "gateway_technical_error"
 
@@ -214,12 +214,24 @@ def test_major_flag_contradicting_a_minor_unit_profile_is_refused(tmp_path):
     assert "100x" in str(exc.value)
 
 
-def test_a_foreign_currency_charge_is_rejected_with_the_reason(tmp_path):
+def test_a_foreign_currency_charge_is_explained_and_never_becomes_an_event(tmp_path):
     rows = [charge(currency="usd")]
 
-    events, rejected, _ = load_events(write_json(tmp_path, rows), "m", False, psp="stripe")
+    events, rejected, _, other = load_events(write_json(tmp_path, rows), "m", False,
+                                             psp="stripe")
 
-    assert events == [] and "USD" in rejected[0]
+    assert events == [] and rejected == ()      # no event, so nothing can decide on it
+    assert [(o.currency, o.failure_class.value) for o in other] == [("USD", "FUNDS")]
+    assert not {"amount", "amount_paise", "action"} & set(other[0]._fields)
+
+
+def test_an_unreadable_currency_is_still_a_rejected_row(tmp_path):
+    rows = [charge(currency="dollars")]
+
+    events, rejected, _, other = load_events(write_json(tmp_path, rows), "m", False,
+                                             psp="stripe")
+
+    assert events == [] and other == () and "DOLLARS" in rejected[0]
 
 
 def test_razorpay_collection_reads_as_exported(tmp_path):
@@ -231,7 +243,7 @@ def test_razorpay_collection_reads_as_exported(tmp_path):
          "method": "card", "created_at": 1773130930},
     ]
 
-    events, rejected, skipped = load_events(write_json(tmp_path, rows, "items"), "m",
+    events, rejected, skipped, _ = load_events(write_json(tmp_path, rows, "items"), "m",
                                             False, psp="razorpay")
 
     assert [e.event_id for e in events] == ["pay_1"]
@@ -244,7 +256,7 @@ def test_a_razorpay_export_keeps_razorpays_error_code_not_the_reason_twice(tmp_p
              "created_at": 1773130920, "error_code": "BAD_REQUEST_ERROR",
              "error_reason": "insufficient_funds"}]
 
-    events, _, _ = load_events(write_json(tmp_path, rows, "items"), "m", False,
+    events, _, _, _ = load_events(write_json(tmp_path, rows, "items"), "m", False,
                                psp="razorpay")
 
     assert events[0].razorpay_error.code == "BAD_REQUEST_ERROR"
@@ -284,11 +296,12 @@ def test_profile_naming_a_column_the_importer_does_not_read_is_rejected(tmp_path
 
 
 def test_shipped_stripe_sample_imports_with_the_shipped_profile():
-    events, rejected, skipped = load_events(STRIPE_SAMPLE, "m", False, psp="stripe")
+    events, rejected, skipped, other = load_events(STRIPE_SAMPLE, "m", False, psp="stripe")
 
     assert len(events) == 5
     assert skipped == 1                       # the succeeded charge
-    assert len(rejected) == 1                 # the USD charge
+    assert rejected == ()
+    assert [o.currency for o in other] == ["USD"]
     assert coverage_report(events)["unrecognised_codes"] == 0
 
 

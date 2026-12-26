@@ -7,6 +7,9 @@ Every pull request that changes behaviour adds a line under **Unreleased**.
 
 ## Unreleased
 
+- `recura audit` and `make import` explain failures in other currencies instead of
+  rejecting them: diagnosis and triage only, with no advice, verdict or amount, because
+  contact and retry rules are checked for India alone.
 - `recura demo` audits a bundled sample of made-up failures and writes the report, so the
   audit can be seen without an export.
 - `recura mcp` without the `mcp` extra says what to install instead of printing a traceback.
