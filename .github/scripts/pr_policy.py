@@ -1,7 +1,7 @@
 """Hold outside pull requests to the contribution policy in CONTRIBUTING.md.
 
-Run by .github/workflows/pr-policy.yml from the base branch, never from the pull request.
-It reads the pull request's description, branch name and commit messages as data, and
+Run by .github/workflows/pr-policy.yml, which takes this script from main and not from the
+pull request. It reads the pull request's description, branch name and commit messages as data, and
 checks two things a script can check:
 
   - the author ticked the statement that the work and its description are their own;

@@ -1,10 +1,11 @@
 name: contribution policy
 
-# pull_request_target runs this file and the script from main, so a pull request can't
-# change its own check. That is safe only while no code from the pull request is checked
-# out or run here, and the token can only read. tests/test_pr_policy.py holds both.
+# GitHub blocks pull_request_target in public repositories by default, so this uses
+# pull_request. The script comes from main; this file comes from the pull request, so
+# review any change under .github/ in an outside pull request before approving its run.
+# The token can only read.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, reopened, synchronize]
 
 permissions:

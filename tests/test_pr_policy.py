@@ -1,7 +1,6 @@
 """The contribution policy check on outside pull requests (.github/scripts/pr_policy.py).
 
-It runs with pull_request_target, so the tests hold the two things that make that safe:
-no code from the pull request is checked out, and the token can only read.
+The script comes from main, so a pull request can't change it, and the token can only read.
 """
 
 import importlib.util
@@ -85,7 +84,7 @@ def test_the_template_carries_the_statement_unticked(policy):
     assert f"- [ ] {policy.STATEMENT}" in template
 
 
-def test_the_check_runs_from_main_and_can_only_read():
+def test_the_script_comes_from_main_and_can_only_read():
     text = (GITHUB / "workflows/pr-policy.yml").read_text(encoding="utf-8")
     workflow = yaml.safe_load(text)
     assert set(workflow["permissions"].values()) == {"read"}
@@ -96,10 +95,11 @@ def test_the_check_runs_from_main_and_can_only_read():
     assert "pull_request.head" not in text and "head_ref" not in text
 
 
-def test_only_the_policy_check_uses_pull_request_target_and_every_action_is_pinned():
+def test_no_workflow_uses_pull_request_target_and_every_action_is_pinned():
     for path in (GITHUB / "workflows").glob("*.yml"):
         text = path.read_text(encoding="utf-8")
         triggers = yaml.safe_load(text)[True]     # YAML 1.1 reads the key `on` as True
-        assert ("pull_request_target" in triggers) == (path.name == "pr-policy.yml")
+        # GitHub blocks it by default, and it runs with the repository's own privileges.
+        assert "pull_request_target" not in triggers
         uses = re.findall(r"uses:\s*(\S+)", text)
         assert uses and all(re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", u) for u in uses), path.name
