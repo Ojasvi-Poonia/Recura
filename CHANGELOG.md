@@ -7,6 +7,10 @@ Every pull request that changes behaviour adds a line under **Unreleased**.
 
 ## Unreleased
 
+- A measurement holdout for any sender: with `RECURA_HOLDOUT_FRACTION` and a private salt,
+  the contract check answers "held out" for a share of customers and records each arm;
+  `recura lift` reports the paid-rate difference by arm with a bootstrap interval and
+  counts contamination.
 - The Claude Code plugin starts `recura[mcp]==0.2.0` from PyPI instead of a GitHub commit.
 - `recura read-reply` reads a customer's reply to a reminder and proposes the opt-out or
   promise-to-pay record it supports, or flags it for review. Rules only: it records,

@@ -33,6 +33,7 @@ neutrality is the reason it exists.
 | Operator records | `POST /records/*`, `src/policy/records.py` | Consent, opt-out, debit attempts, pre-debit notices, and payments, disputes, late authorisations and promises to pay on an episode; the stricter of record and caller wins |
 | `recura` command and package | `pip install recura` (PyPI, v0.2.0), `src/cli.py` | `classify`, `check`, `rules status`, `audit`, `serve` (`read-reply` on main, after 0.2.0); CI installs the wheel on three OSes; released by trusted publishing |
 | Customer reply reader | `recura read-reply`, `src/replies.py` | Reads one SMS or WhatsApp reply and proposes opt-out and promise-to-pay records, or flags it for review; rules only (English keywords, negations flagged), no model call; records and sends nothing |
+| Sender holdout and lift report | `RECURA_HOLDOUT_FRACTION`, `recura lift`, `src/holdout.py`, `src/lift.py` | Opt-in; needs a private salt and the record. Turns an allowed recovery action for a held-out customer into "held out", never a refusal into an allowance, and never touches a consent request. Lift is the paid rate of each customer's first episode by arm, with a bootstrap interval; already-paid and running episodes left out, contamination counted, no pooled figure across a changed split. No real sender has run it yet |
 | Advisory MCP server | `recura mcp`, `src/mcp_server.py` | Takes proposals only; unknown facts answer `cannot_check`. Registry metadata ready; the listing waits on the owner's registry sign-in |
 | Claude Code plugin | `/plugin install recura --marketplace Ojasvi-Poonia/Recura`, `plugins/recura/` | The MCP server with `decode-payment-failure` and `check-before-contact` skills; `claude plugin validate --strict` in CI. Starts `recura[mcp]==0.2.0` from PyPI |
 | Tamper-evident receipts | `recura receipts sign`, `recura verify` | Contract-check and shadow-ledger rows covered by per-customer (or episode/event) hash chains and Ed25519-signed roots |
@@ -110,10 +111,6 @@ in [`docs/plans/pilot-readiness.md`](plans/pilot-readiness.md).
 
 - **Contact-log adapters** for named SMS, WhatsApp and dialer exports, each transcribed
   from the vendor's own docs.
-- **A holdout for any sender.** An opt-in reserved holdout using the configured secret
-  salt. It never blocks a mandatory notice, it records contamination, and it comes with a
-  `recura lift` report. This is how a first real-world number gets measured without
-  Recura sending anything.
 - **Learning from real outcomes** (fitted context multipliers, channel efficacy), once a
   sender's holdout produces outcomes to learn from.
 - **Per-merchant contracts**, costs and posteriors, once a deployment serves more than one.

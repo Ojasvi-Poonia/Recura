@@ -154,9 +154,44 @@ salt, and a shadow database refuses to start under a different one, so a new sal
 database. Without a salt the public default is used and the server warns: fine for shadow
 mode, which treats no one, but anyone could recompute who is held out.
 
-A live test against a holdout is not in this repository. Recura never sends, so that test
-runs on a sender's own system. See [`ROADMAP.md`](ROADMAP.md), and
-[`POWER.md`](POWER.md) for how many customers it needs.
+## Measure your recovery against a holdout
+
+A sender that asks `POST /policy/check` before every recovery action can hold out a share of
+its customers and measure what its recovery adds (after 0.2.0; from source until the next
+release):
+
+```bash
+export RECURA_API_KEY=$(openssl rand -hex 32)
+export RECURA_SHADOW_DB=postgresql://…              # a lasting database; in-memory is refused
+export RECURA_ASSIGNMENT_SALT=$(openssl rand -hex 32)   # required; the public one is refused
+export RECURA_ASSIGNMENT_SALT_VERSION=holdout-1     # optional label, stored and shown
+export RECURA_HOLDOUT_FRACTION=0.1                  # above 0, at most 0.5
+recura serve --gate-only
+recura lift --db "$RECURA_SHADOW_DB"                # any time later; reads only
+```
+
+For a held-out customer, a recovery action the contract would allow is answered "held out"
+(rule `recura.holdout`) instead. A refusal stays the contract's refusal, and a consent
+request or `NO_ACTION` is never held back. Notices you are required to send are not
+proposals to the check, so nothing stops them. Every check records the customer's arm, the
+salt's version and the fraction, never the salt. `recura check` and the MCP server are
+advisory and never hold anyone out.
+
+`recura lift` counts each customer once, in the arm and episode of their first recovery
+check that recorded an arm, and reports how many ended with a payment recorded
+(`POST /records/episode-events`, kind `paid`):
+
+- episodes already paid when enrolled, and episodes younger than the contract's
+  `episode.max_days`, are left out and counted;
+- held-out customers who were contacted or allowed an action anyway are counted as
+  contaminated and kept in the holdout arm;
+- the difference comes with a bootstrap interval over customers, and is not reported with
+  fewer than 30 counted customers in an arm or when the split changed. `--since` keeps
+  customers first enrolled at or after a time, to read a new split alone.
+
+It is the observed difference in recorded payments: it measures what your recovery adds
+only if payments are recorded the same way in both arms. [`POWER.md`](POWER.md) says how
+many customers a result needs.
 
 ## Contract check API
 

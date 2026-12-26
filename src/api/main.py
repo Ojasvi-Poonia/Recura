@@ -118,6 +118,8 @@ async def _tick_forever(seconds: float) -> None:
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
     _check_assignment_salt()
+    if gate.configured_holdout() is not None:   # a bad holdout setting stops start-up
+        gate.check_log()                        # and so does a record it cannot open
     seconds = float(os.getenv(TICK_ENV) or 0)
     task = (asyncio.create_task(_tick_forever(seconds))
             if seconds > 0 and os.getenv(SHADOW_DB_ENV) else None)

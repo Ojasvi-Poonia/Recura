@@ -27,6 +27,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 
 from ..clock import SystemClock
+from ..holdout import FRACTION_ENV, Holdout, holdout_from_env
 from ..policy.check import (
     MAX_ID_LENGTH,
     MAX_REASON_LENGTH,
@@ -107,6 +108,19 @@ def require_check_log() -> PolicyCheckLog:
     return log
 
 
+def configured_holdout() -> Holdout | None:
+    """The sender's measurement holdout (src/holdout.py), or None when it is off. It needs
+    the record, which is where each customer's arm is written for `recura lift`."""
+    holdout = holdout_from_env()
+    if holdout is None:
+        return None
+    url = (os.getenv(SHADOW_DB_ENV) or "").strip()
+    if not url or url in ("sqlite://", "sqlite:///:memory:"):
+        raise ValueError(f"{FRACTION_ENV} needs {SHADOW_DB_ENV} set to a lasting database: "
+                         "a holdout whose arms are not kept cannot be measured")
+    return holdout
+
+
 CheckLogDep = Annotated[PolicyCheckLog, Depends(require_check_log)]
 
 router = APIRouter(dependencies=[Depends(require_api_key)])
@@ -118,9 +132,11 @@ def policy_check(proposal: ProposedAction) -> CheckResult:
 
     Recorded in the same database as shadow mode when RECURA_SHADOW_DB is set; the reply
     says whether it was (`logged`), and counts contacts from that record as well as from
-    what the caller reports. Nothing is executed.
+    what the caller reports. With a measurement holdout configured, a held-out customer's
+    allowed recovery action is answered "held out" (rule recura.holdout). Nothing is
+    executed.
     """
-    return check(proposal, _clock.now, check_log())
+    return check(proposal, _clock.now, check_log(), holdout=configured_holdout())
 
 
 @router.post("/policy/contacts", response_model=ContactRecorded)
@@ -204,7 +220,9 @@ def record_episode_event(record: EpisodeEventRecord, log: CheckLogDep) -> Record
 async def _lifespan(_app: FastAPI):
     # Open the record and install its append-only triggers before the first request, so a
     # bad database URL or a missing privilege stops start-up instead of failing a check.
+    # A bad holdout setting stops it too.
     check_log()
+    configured_holdout()
     yield
 
 
