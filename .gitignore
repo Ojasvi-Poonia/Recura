@@ -30,6 +30,7 @@ demo/checkout/order.json
 
 # Audit reports are derived from a merchant's own export - never commit them
 reports/
+recura_demo.html
 
 # Build artifacts
 *.egg-info/

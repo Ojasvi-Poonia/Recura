@@ -76,6 +76,9 @@ every record it can propose only adds refusals. With `--ref` (the message's id) 
 
 ## Audit a failure export
 
+To see one first, `recura demo` (after 0.2.0; from source until the next release) audits a
+bundled sample of made-up failures and writes `recura_demo.html`.
+
 No integration and no keys. Point it at a gateway's export as exported:
 
 ```bash

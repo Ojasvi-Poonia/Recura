@@ -281,6 +281,21 @@ def render_html(report: AuditReport, market: Market) -> str:
             f"<body><main>{''.join(body)}</main></body></html>\n")
 
 
+def write_audit(source: Path, out: Path, *, psp: str | None = None, major: bool = False,
+                merchant_id: str = "imported") -> AuditReport:
+    """Read an export, write its report to `out`, and return the figures behind it."""
+    events, rejected, skipped = load_events(source, merchant_id, major, psp)
+    report = build_audit(events, source_name=source.name,
+                         rows_read=len(events) + len(rejected) + skipped,
+                         rejected=rejected, skipped=skipped)
+    try:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(render_html(report, get_market()), encoding="utf-8")
+    except OSError as exc:
+        raise ImportError_(f"could not write {out}: {exc}") from exc
+    return report
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description="Recovery audit report from a failure export")
     ap.add_argument("--file", required=True, help="CSV or JSON export of failed payments")
@@ -294,19 +309,10 @@ def main(argv: list[str] | None = None) -> None:
     source = Path(args.file)
     out = Path(args.out) if args.out else DEFAULT_OUT_DIR / f"{source.stem}_audit.html"
     try:
-        events, rejected, skipped = load_events(source, args.merchant_id, args.major,
-                                                args.psp)
-        report = build_audit(events, source_name=source.name,
-                             rows_read=len(events) + len(rejected) + skipped,
-                             rejected=rejected, skipped=skipped)
+        report = write_audit(source, out, psp=args.psp, major=args.major,
+                             merchant_id=args.merchant_id)
     except ImportError_ as exc:
         sys.exit(str(exc))
-
-    try:
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(render_html(report, get_market()), encoding="utf-8")
-    except OSError as exc:
-        sys.exit(f"could not write {out}: {exc}")
     print(f"audited {report.events:,} events ({len(report.rejected):,} rows rejected) → {out}")
 
 

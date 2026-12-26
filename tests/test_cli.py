@@ -171,3 +171,21 @@ def test_mcp_does_not_blame_its_extra_for_another_missing_module(monkeypatch):
     monkeypatch.setattr("src.mcp_server.serve", broken)
     with pytest.raises(ModuleNotFoundError, match="psycopg"):
         main(["mcp"])
+
+
+def test_demo_writes_the_sample_report_and_counts_it(tmp_path, capsys):
+    out = tmp_path / "demo.html"
+    code, printed = run(capsys, "demo", "--out", str(out), "--json")
+    data = json.loads(printed)
+    assert code == 0 and data["sample_failures"] == 13 and data["integration_bugs"] == 2
+    assert data["unrecognised_codes"] == 1
+    assert "example_failures.csv" in out.read_text(encoding="utf-8")
+
+
+def test_demo_does_not_overwrite_a_file_unless_told_to(tmp_path, capsys):
+    out = tmp_path / "demo.html"
+    out.write_text("mine")
+    assert main(["demo", "--out", str(out)]) == 2
+    assert out.read_text() == "mine"
+    assert main(["demo", "--out", str(out), "--force"]) == 0
+    assert "Open the report: file://" in capsys.readouterr().out
