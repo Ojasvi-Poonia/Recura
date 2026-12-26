@@ -1,4 +1,4 @@
-<!-- Please write this in your own words. Short and plain is fine. -->
+<!-- Short and plain is fine. -->
 
 ## What this changes, and why
 
@@ -6,6 +6,5 @@
 
 ## Checklist
 
-- [ ] I wrote this change and this description myself, without AI tools.
-- [ ] I have read [CONTRIBUTING.md](https://github.com/Ojasvi-Poonia/Recura/blob/main/CONTRIBUTING.md), and I can explain every line.
+- [ ] I have read CONTRIBUTING.md and can explain the changes in this pull request.
 - [ ] My commits are signed off (`git commit -s`).

@@ -32,38 +32,15 @@ def pull(policy, **kw):
     return base | kw
 
 
-def commit(message="fix a typo", name="Asha Rao", email="asha@example.com"):
-    person = {"name": name, "email": email}
-    return {"sha": "a" * 40, "commit": {"message": message, "author": person, "committer": person}}
+def test_a_ticked_statement_passes(policy):
+    assert policy.problems(pull(policy)) == []
+    assert policy.problems(pull(policy, body=f"- [X] {policy.STATEMENT}")) == []
 
 
-def test_a_persons_own_work_passes(policy):
-    signed = commit("fix\n\nCo-authored-by: Claude Dupont <claude@example.fr>\n"
-                    "Signed-off-by: Asha Rao <asha@example.com>")
-    assert policy.problems(pull(policy), [signed]) == []
-    assert policy.problems(pull(policy), [commit(name="Devin", email="devin@example.com")]) == []
-
-
-@pytest.mark.parametrize("message", [
-    "fix\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>",
-    "fix\n\nCo-authored-by: Copilot <1+Copilot@users.noreply.github.com>",
-    "fix\n\nCo-authored-by: Cursor <cursoragent@cursor.com>",
-    "fix\n\nGenerated with [Claude Code](https://claude.com/claude-code)",
-    "fix\n\nClaude-Session: https://claude.ai/code/session_1",
-])
-def test_ai_attribution_in_a_commit_fails(policy, message):
-    assert any("Commit aaaaaaaaaa" in p for p in policy.problems(pull(policy), [commit(message)]))
-
-
-def test_an_ai_author_and_an_ai_branch_fail(policy):
-    assert policy.problems(pull(policy), [commit(name="Claude", email="noreply@anthropic.com")])
-    assert policy.problems(pull(policy, head={"ref": "codex/fix-typo"}), [commit()])
-
-
-@pytest.mark.parametrize("body", [None, "", "- [ ] {s}", "{s}", "- [x] I wrote it."])
+@pytest.mark.parametrize("body", [None, "", "- [ ] {s}", "{s}", "- [x] I read it."])
 def test_the_statement_must_be_there_and_ticked(policy, body):
     body = body and body.format(s=policy.STATEMENT)
-    assert any("ticked statement" in p for p in policy.problems(pull(policy, body=body), []))
+    assert any("ticked statement" in p for p in policy.problems(pull(policy, body=body)))
 
 
 def test_who_and_when_the_policy_applies(policy):
@@ -74,8 +51,7 @@ def test_who_and_when_the_policy_applies(policy):
 
 
 def test_the_log_never_repeats_what_the_author_wrote(policy):
-    hostile = "::set-output name=x::y\n\nCo-authored-by: Claude <x@anthropic.com>"
-    found = policy.problems(pull(policy, body=hostile), [commit(hostile)])
+    found = policy.problems(pull(policy, body="::set-output name=x::y"))
     assert found and not any("set-output" in p for p in found)
 
 

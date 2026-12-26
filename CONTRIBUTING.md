@@ -4,25 +4,21 @@ Thanks for helping. Recura is a decision and compliance layer for failed payment
 never sends a message and never moves money, and every contribution has to keep that
 promise. Please read [CLAUDE.md](CLAUDE.md) for the design rules before a large change.
 
-## Your own work
+## Ways to contribute
 
-Every contribution from outside the project has to be the contributor's own work, written
-without AI tools. This covers the code, the commit messages, the pull request description
-and your replies in review.
+Bug reports, documentation fixes, tests and code are all welcome.
 
-- **Pull requests and commits made with AI are rejected.** That includes work you edited
-  after a tool generated it.
-- **Write the pull request in your own words.** Say what you changed, why, and how you
-  tested it. A short, plain description is better than a polished one, and nobody will mind
-  imperfect English.
-- **Be ready to explain any line.** The maintainer may ask about your approach before
-  merging.
+- **Report a bug or suggest a feature** by opening an
+  [issue](https://github.com/Ojasvi-Poonia/Recura/issues). Include the command or request,
+  what you expected and what happened.
+- **Pick up an existing issue.** Many are about transcribing a gateway's published codes or
+  a regulation's text, which needs care more than knowledge of the codebase. See
+  [Good first contributions](#good-first-contributions) below.
+- **Improve the docs.** Small fixes like typos and unclear wording are welcome as direct
+  pull requests.
 
-The pull request template asks you to confirm this. An automatic check fails when the
-statement isn't ticked, or when a commit, branch or description carries an AI tool's
-attribution. The check can't tell who wrote a change, so the maintainer makes the final
-decision, and a mistake can be put right by replying on the pull request. The policy applies
-to pull requests opened from 27 December 2026.
+For a new feature or a larger change, please open an issue first so we can agree on the
+approach before you spend time on it.
 
 ## Setting up
 
@@ -105,6 +101,19 @@ See [docs/PSP_PROFILES.md](docs/PSP_PROFILES.md) for the profile format.
 4. Give the rule a test that makes it fire and one that makes it pass.
    `tests/test_policy.py` fails on a rule without a complete provenance entry.
 
+## Opening a pull request
+
+1. Fork the repository and create a branch from `main`.
+2. Keep the pull request focused on one change, and link the issue it addresses.
+3. Run `make test` (and `make eval` if you touched the decision path) before you push.
+4. Fill in the pull request template: what changed, why, and how you tested it. Short and
+   plain is fine, and nobody minds imperfect English. A check confirms the template's
+   checklist statement is ticked.
+
+Never commit secrets, API keys, credentials or real customer data, including in fixtures.
+Reviews are about the code, and questions are welcome at any point. Please be respectful
+and constructive in issues, pull requests and reviews.
+
 ## Reporting a vulnerability
 
 Privately, as [SECURITY.md](SECURITY.md) describes. Please don't open a public issue for it.
@@ -115,3 +124,8 @@ Privately, as [SECURITY.md](SECURITY.md) describes. Please don't open a public i
   (see the "What is missing" column in [docs/GATEWAYS.md](docs/GATEWAYS.md)).
 - A `verified: false` rule in `policy.yaml` whose original text you can read and quote.
 - An export mapping that's still partial (Braintree, Juspay).
+
+## License
+
+By contributing, you agree that your contributions are licensed under the
+[Apache License 2.0](LICENSE), as [LICENSING.md](LICENSING.md) describes.
